@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask Ammamma</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+  <h1>There is a story your grandmother hasn't told you yet.</h1>
+  <p class="soft">Send her one link. She answers three questions out loud, in her own language.
+  You get her story, her voice, and a good reason to call.</p>
+
+  <details class="sample">
+    <summary>See a sample story first</summary>
+    <p class="soft">From a test interview in Telugu, lightly edited. The speaker is not a real person.</p>
+    <div class="nudge">
+      <strong>Ammamma told you about the mango pickle her mother made, but not how it tasted.</strong>
+      <p class="opener" lang="te">Ask: అమ్మ చేసిన ఆవకాయ రుచి ఎలా ఉండేది?</p>
+      <p>How did the mango pickle taste when your mother made it?</p>
+    </div>
+    <h2>Ammamma's Mango Tree Memory</h2>
+    <blockquote lang="te">వేసవి సెలవుల్లో మా అన్నయ్య ఆ చెట్టు ఎక్కి కాయలు కోసేవాడు.</blockquote>
+    <p>When I was little, I grew up in a village near Guntur. There was a big mango tree behind our house.
+    During the summer holidays, my brother would climb the tree and pick the mangoes, and Mom would make
+    pickles out of them. One time, my brother fell out of the tree, and from then on, Dad wouldn't let us climb it.</p>
+  </details>
+
+  <form id="form" style="margin-top:32px">
+    <label>What do you call them?
+      <input name="elder_name" placeholder="Ammamma" required maxlength="40"></label>
+    <label>They are your
+      <select name="relation">
+        <option>grandmother</option><option>grandfather</option><option>mother</option>
+        <option>father</option><option>aunt</option><option>uncle</option>
+      </select></label>
+    <label>They speak
+      <select name="speaks" required></select></label>
+    <label>Ask them questions in
+      <select name="lang" required></select>
+      <span class="soft" id="askNote" style="font-weight:400"></span></label>
+    <label>Your name
+      <input name="child_name" required maxlength="40"></label>
+    <label>Their phone number (optional)
+      <input name="phone" type="tel" autocomplete="off" placeholder="98765 43210" maxlength="30">
+      <span class="soft" style="font-weight:400">Only used for the call button on your private page.</span></label>
+    <button>Make their link</button>
+    <p id="error" class="error" role="alert"></p>
+  </form>
+</main>
+<script>
+const form = document.getElementById("form");
+const { speaks, lang } = form.elements;
+let listenOnly = {};
+const note = document.getElementById("askNote");
+function explain() {
+  const own = speaks.selectedOptions[0].text;
+  note.textContent = listenOnly[speaks.value] ? `Sarvam has no ${own} voice yet, so pick a language they understand. They still answer in ${own}.`
+    : lang.value === speaks.value ? "" : `They still answer in ${own}.`;
+}
+function suggest() {
+  lang.value = listenOnly[speaks.value]?.ask_in ?? speaks.value;
+  explain();
+}
+fetch("/api/languages").then((r) => r.json()).then((d) => {
+  listenOnly = d.listen_only;
+  for (const [code, name] of Object.entries(d.full)) {
+    speaks.add(new Option(name, code));
+    lang.add(new Option(name, code));
+  }
+  const early = document.createElement("optgroup");
+  early.label = "Early support: may make mistakes";
+  for (const [code, item] of Object.entries(listenOnly))
+    (item.early ? early : speaks).append(new Option(item.name, code));
+  speaks.append(early);
+  suggest();
+});
+speaks.onchange = suggest;
+lang.onchange = explain;
+form.onsubmit = async (e) => {
+  e.preventDefault();
+  const button = form.querySelector("button");
+  button.disabled = true;
+  try {
+    const res = await fetch("/api/families", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.fromEntries(new FormData(form))),
+    });
+    if (res.status === 422) throw new Error("Please check the phone number. Outside India, start with + and the country code.");
+    if (!res.ok) throw new Error();
+    location.href = (await res.json()).family_url;
+  } catch (err) {
+    document.getElementById("error").textContent = err.message.startsWith("Please") ? err.message : "The link could not be made. Please try again.";
+    button.disabled = false;
+  }
+};
+</script>
+</body>
+</html>

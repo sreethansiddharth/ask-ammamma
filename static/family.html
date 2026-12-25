@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Family stories</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="demo" class="demo" hidden>Demo mode: replies are samples. Add your Sarvam key to use real ones.</div>
+<main>
+  <h1 id="heading">Loading…</h1>
+  <p class="soft">Bookmark this page. Anyone with its link can hear the recordings.</p>
+  <section class="share" id="share" hidden>
+    <strong id="shareTitle"></strong>
+    <code id="link"></code>
+    <button id="copy">Copy link</button>
+    <a class="button whatsapp" id="sendLink" target="_blank" rel="noopener">Send on WhatsApp</a>
+    <a class="button" id="open" target="_blank">Open it here</a>
+  </section>
+  <form id="ask" hidden>
+    <label><span id="askTitle"></span>
+      <input id="wish" maxlength="200" placeholder="How did you meet Thatha?" autocomplete="off"></label>
+    <button>Ask this next</button> <button type="button" class="plain" id="unask" hidden>Remove</button>
+    <p id="askNote" class="soft" role="status"></p>
+  </form>
+  <p id="early" class="soft" hidden>Sarvam is still learning this language. Please check each story against the original words.</p>
+  <section id="stories"></section>
+  <section id="remind" class="row" hidden>
+    <h2>Call every Sunday</h2>
+    <p class="soft">Adds a weekly reminder at 6 pm, with a link to this page. You can change the day and time.</p>
+    <a class="button" id="google" target="_blank" rel="noopener">Google Calendar</a>
+    <a class="button" id="ics">Apple or Outlook</a>
+  </section>
+  <p id="erase" hidden></p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const api = "/api/family/" + location.pathname.split("/").pop();
+
+// Builds elements with textContent, so nothing said or typed can run as code.
+function el(tag, props = {}, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+}
+
+let player = new Audio();
+let resetLast = () => {};
+function playAll(clips, button, label = "Play their voice") {
+  resetLast();
+  resetLast = () => { button.textContent = label; };
+  player.pause();
+  player = new Audio();
+  let i = 0;
+  const next = () => {
+    if (i >= clips.length) { button.textContent = label; return; }
+    player.src = clips[i++];
+    player.play().catch(() => { button.textContent = "Could not play. Try again"; });
+  };
+  player.onended = next;
+  button.textContent = "Playing…";
+  next();
+}
+
+// "Read this story in": swaps the title and story text, and offers a voice where there is one.
+function reader(s, title, story, groups) {
+  const pick = el("select");
+  for (const [label, languages] of Object.entries(groups)) {
+    const group = el("optgroup", { label });
+    for (const [code, l] of Object.entries(languages))
+      group.append(new Option(l.native === l.name ? l.name : `${l.name} (${l.native})`, code));
+    pick.append(group);
+  }
+  const listen = el("button", { className: "plain", textContent: "Read it aloud" });
+  const note = el("p", { className: "error" });
+  note.setAttribute("role", "status");
+  const url = (what) => `${api}/stories/${s.id}/${what}/${pick.value}`;
+  const post = async (address) => {
+    const res = await fetch(address, { method: "POST" });
+    if (!res.ok) throw new Error(res.status);
+    return res.json();
+  };
+  let shown = "en-IN";
+  pick.onchange = async () => {
+    note.textContent = "";
+    pick.disabled = listen.disabled = true;
+    story.style.opacity = .4;
+    try {
+      const d = await post(url("read"));
+      title.textContent = d.title;
+      story.textContent = d.story;
+      title.lang = story.lang = shown = pick.value;
+      listen.hidden = !d.can_listen;
+    } catch {
+      pick.value = shown;
+      note.textContent = "That translation did not work. Please try again.";
+    }
+    story.style.opacity = 1;
+    pick.disabled = listen.disabled = false;
+  };
+  listen.onclick = async () => {
+    note.textContent = "";
+    listen.disabled = true;
+    try {
+      const { audio } = await post(url("listen"));
+      if (audio) playAll([audio], listen, "Read it aloud");
+      else note.textContent = "Demo mode has no voice.";
+    } catch { note.textContent = "It could not be read aloud. Please try again."; }
+    listen.disabled = false;
+  };
+  return el("div", { className: "reader" }, el("label", {}, "Read this story in", pick), listen, note);
+}
+
+// Deleting takes two presses, and the button goes back to normal if you wait.
+function deleteButton(label, address, after) {
+  const button = el("button", { type: "button", className: "delete", textContent: label });
+  let armed = false, timer;
+  button.onclick = async () => {
+    if (!armed) {
+      armed = true;
+      button.textContent = "Press again to delete for good";
+      timer = setTimeout(() => { armed = false; button.textContent = label; }, 5000);
+      return;
+    }
+    clearTimeout(timer);
+    button.disabled = true;
+    const res = await fetch(address, { method: "DELETE" }).catch(() => null);
+    if (res && res.ok) { player.pause(); after(); return; }
+    armed = button.disabled = false;
+    button.textContent = "Not deleted. Try again";
+  };
+  return button;
+}
+
+async function saveWish(text) {
+  const res = await fetch(api + "/question", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }) }).catch(() => null);
+  if (res && res.ok) showWish((await res.json()).wish);
+  else $("askNote").textContent = res && res.status === 400
+    ? "For their safety, this app never asks about banks, PINs or passwords." : "That was not saved. Please try again.";
+}
+function showWish(wish) {
+  $("wish").value = wish;
+  $("unask").hidden = !wish;
+  $("askNote").textContent = wish ? "This will be the first question next time." : "";
+}
+$("ask").onsubmit = (e) => { e.preventDefault(); saveWish($("wish").value); };
+$("unask").onclick = () => saveWish("");
+
+let phone = "";
+const whatsApp = (text, to = "") => `https://wa.me/${to.replace("+", "")}?text=${encodeURIComponent(text)}`;
+
+// "Call now" opens the dialler. Without a number, it asks for one first.
+function callButton(elder) {
+  if (phone) return el("a", { className: "button", href: "tel:" + phone, textContent: `Call ${elder} now` });
+  const box = el("form", { className: "phone", hidden: true });
+  const input = el("input", { type: "tel", placeholder: "98765 43210", maxLength: 30, required: true, autocomplete: "off" });
+  const problem = el("p", { className: "error" });
+  problem.setAttribute("role", "alert");
+  box.append(el("label", {}, `${elder}'s phone number`, input), el("button", { textContent: "Save number" }), problem);
+  box.onsubmit = async (e) => {
+    e.preventDefault();
+    const res = await fetch(api + "/phone", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: input.value }) }).catch(() => null);
+    if (res && res.ok) load();
+    else problem.textContent = "Please check the number. Outside India, start with + and the country code.";
+  };
+  const open = el("button", { type: "button", textContent: `Call ${elder} now` });
+  open.onclick = () => { open.hidden = true; box.hidden = false; input.focus(); };
+  return el("div", { className: "call" }, open, box);
+}
+
+function storyCard(s, elder, groups) {
+  const nudge = el("div", { className: "nudge" + (s.called ? " called" : "") },
+    el("strong", { textContent: s.nudge }),
+    el("p", { className: "opener", textContent: "Ask: " + s.call_opener }));
+  if (s.call_opener_en !== s.call_opener) nudge.append(el("p", { textContent: s.call_opener_en }));
+  if (s.called) {
+    nudge.append(el("p", { className: "soft", textContent: "You called. Well done." }));
+  } else {
+    nudge.append(callButton(elder));
+    const done = el("button", { className: "plain", textContent: "I called " + elder });
+    done.onclick = async () => {
+      done.disabled = true;
+      const res = await fetch(`${api}/stories/${s.id}/called`, { method: "POST" }).catch(() => null);
+      if (res && res.ok) load(); else done.disabled = false;
+    };
+    nudge.append(done);
+  }
+
+  const title = el("h2", { dir: "auto", textContent: s.title });
+  const story = el("p", { dir: "auto", textContent: s.story });
+  const card = el("article", { className: "story" }, nudge, title);
+  if (s.quote) {
+    const quote = el("blockquote", { dir: "auto" }, s.quote);
+    if (s.quote_en && s.quote_en !== s.quote) quote.append(el("small", { dir: "ltr", textContent: s.quote_en }));
+    card.append(quote);
+  }
+  card.append(story, reader(s, title, story, groups));
+
+  const play = el("button", { className: "plain", textContent: "Play their voice" });
+  play.onclick = () => playAll(s.answers.flatMap((a) => a.clips), play);
+  const full = el("details", {}, el("summary", { textContent: "Every question and answer" }));
+  for (const a of s.answers) full.append(el("div", { className: "answer" },
+    el("div", { className: "soft", textContent: a.question_en }), el("div", { dir: "auto", textContent: a.answer })));
+  // Shares the words on screen, in the language being read. Never the private page link.
+  const share = el("a", { className: "button whatsapp", target: "_blank", rel: "noopener", href: "https://wa.me/",
+    textContent: "Share on WhatsApp" });
+  share.onclick = () => { share.href = whatsApp(`*${title.textContent}*\n\n${story.textContent}\n\n(${elder})`); };
+  card.append(el("div", { className: "row" }, play, share), full);
+  card.append(deleteButton("Delete this story", `${api}/stories/${s.id}`, load));
+  return card;
+}
+
+async function load() {
+  const res = await fetch(api).catch(() => null);
+  if (!res || !res.ok) { $("heading").textContent = "This page could not be opened."; return; }
+  const d = await res.json();
+  document.title = d.elder_name + "'s stories";
+  $("demo").hidden = !d.demo;
+  $("early").hidden = !d.early;
+  $("heading").textContent = d.elder_name + "'s stories";
+  $("shareTitle").textContent = `Send this link to ${d.elder_name}. It asks in ${d.language}` +
+    (d.speaks === d.language ? "." : ` and they can answer in ${d.speaks}.`);
+  $("link").textContent = location.origin + d.talk_url;
+  $("open").href = d.talk_url;
+  phone = d.phone;
+  $("askTitle").textContent = `What do you want to know about ${d.elder_name}?`;
+  if (document.activeElement !== $("wish")) showWish(d.wish);
+  $("ask").hidden = $("remind").hidden = $("erase").hidden = false;
+  $("ics").href = api + "/reminder.ics";
+  $("google").href = "https://calendar.google.com/calendar/render?" + new URLSearchParams({
+    action: "TEMPLATE", text: "Call " + d.elder_name, details: "Something to ask: " + location.href.split("#")[0],
+    dates: `${d.sunday}T180000/${d.sunday}T183000`, recur: "RRULE:FREQ=WEEKLY" });
+  $("erase").replaceChildren(deleteButton("Delete everything on this page", api, () => { location.href = "/"; }));
+  $("sendLink").href = whatsApp(`${d.elder_name}, I would love to hear one of your stories. Open this and press the big button: ${location.origin + d.talk_url}`, phone);
+  $("share").hidden = false;
+  $("stories").replaceChildren(...(d.stories.length
+    ? d.stories.map((s) => storyCard(s, d.elder_name, { "Indian languages": d.read_in, "World languages": d.world }))
+    : [el("p", { className: "soft", textContent: "No stories yet. The first one appears here after three answers." })]));
+}
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("link").textContent); $("copy").textContent = "Copied"; }
+  catch { $("copy").textContent = "Select the link to copy it"; }
+};
+load();
+// Refresh when you come back from the talk tab, unless a recording is playing.
+addEventListener("focus", () => {
+  const reading = [...document.querySelectorAll(".reader select")].some((p) => p.value !== "en-IN");
+  if (player.paused && !reading) load();
+});
+</script>
+</body>
+</html>

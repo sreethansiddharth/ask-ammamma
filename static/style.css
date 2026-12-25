@@ -1,0 +1,100 @@
+:root {
+  --ink: #1d2150;
+  --soft: #565a83;
+  --marigold: #ffb703;
+  --leaf: #0b6b4f;
+  --paper: #ffffff;
+  --mist: #eef0fa;
+  --line: #d4d8ee;
+  --alert: #b3261e;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; color: var(--ink); background: var(--paper);
+  font: 17px/1.55 "Nirmala UI", "Noto Sans", system-ui, sans-serif;
+}
+main { max-width: 680px; margin: 0 auto; padding: 40px 20px 72px; }
+h1 { font-size: clamp(32px, 7vw, 50px); line-height: 1.1; letter-spacing: -.02em; margin: 0 0 14px; }
+h2 { font-size: 25px; line-height: 1.25; margin: 0 0 10px; }
+p { margin: 0 0 14px; }
+.soft { color: var(--soft); }
+[hidden] { display: none !important; }
+
+label { display: block; font-weight: 600; margin-bottom: 16px; }
+input, select {
+  display: block; width: 100%; margin-top: 6px; padding: 13px 14px; font: inherit;
+  color: var(--ink); background: #fff; border: 1.5px solid var(--line); border-radius: 10px;
+}
+button, .button {
+  display: inline-block; padding: 13px 20px; font: inherit; font-weight: 700; cursor: pointer;
+  color: #fff; background: var(--ink); border: 0; border-radius: 10px; text-decoration: none;
+}
+button.plain { color: var(--ink); background: var(--mist); }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid var(--leaf); outline-offset: 3px; }
+.error { color: var(--alert); font-weight: 600; }
+.demo { padding: 9px 20px; text-align: center; font-size: 15px; background: var(--ink); color: #fff; }
+
+/* family page */
+.share { background: var(--mist); border-radius: 16px; padding: 20px; margin: 24px 0 40px; }
+.share code { display: block; overflow-wrap: anywhere; margin: 8px 0 14px; font-size: 15px; }
+.story { border-top: 1.5px solid var(--line); padding: 32px 0; }
+.nudge { background: var(--marigold); border-radius: 16px; padding: 20px; margin: 0 0 24px; }
+.nudge strong { display: block; font-size: 21px; line-height: 1.35; margin-bottom: 10px; }
+.nudge .opener { font-size: 19px; margin-bottom: 2px; }
+.nudge.called { background: var(--mist); }
+blockquote { margin: 0 0 16px; font-size: 20px; color: var(--leaf); }
+blockquote small { display: block; text-align: left; font-size: 16px; color: var(--soft); }
+details { margin-top: 12px; }
+summary { cursor: pointer; font-weight: 600; }
+.answer { margin: 14px 0; }
+
+/* grandparent page: one thing to look at, one thing to press */
+body.talk { background: var(--marigold); min-height: 100dvh; display: flex; flex-direction: column; }
+.talk main {
+  flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center;
+  justify-content: space-between; gap: 28px; text-align: center; padding: 32px 20px 40px;
+}
+.dots { display: flex; gap: 14px; min-height: 16px; }
+.dots i { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid var(--ink); }
+.dots i.on { background: var(--ink); }
+#question { font-size: clamp(28px, 6.5vw, 42px); line-height: 1.4; font-weight: 700; margin: 0; }
+#status { font-size: 22px; min-height: 34px; margin: 0 0 18px; }
+#talk {
+  width: 210px; height: 210px; border-radius: 50%; padding: 18px;
+  font-size: 25px; line-height: 1.3; background: var(--ink); color: #fff;
+}
+#talk.listening { background: var(--leaf); animation: ring 1.6s infinite; }
+#replay { margin-top: 24px; background: transparent; color: var(--ink); text-decoration: underline; font-size: 20px; }
+@keyframes ring {
+  from { box-shadow: 0 0 0 0 rgba(11, 107, 79, .55); }
+  to { box-shadow: 0 0 0 34px rgba(11, 107, 79, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #talk.listening { animation: none; box-shadow: 0 0 0 12px rgba(11, 107, 79, .35); }
+}
+/* small phones: keep the button on screen under a long question */
+@media (max-height: 700px) {
+  .talk main { gap: 14px; padding: 20px 18px 24px; }
+  #question { font-size: 25px; }
+  #talk { width: 180px; height: 180px; font-size: 22px; }
+  #replay { margin-top: 12px; }
+}
+
+.reader { margin: 20px 0 14px; }
+.reader label { margin-bottom: 10px; }
+.reader .error { margin: 10px 0 0; }
+
+.sample { margin-top: 24px; }
+.sample .nudge { margin-top: 12px; }
+
+/* calling and sharing */
+.share .button, .share button, .row .button, .row button { margin: 0 8px 8px 0; }
+.nudge .button, .nudge button { margin: 6px 8px 0 0; }
+.whatsapp { background: var(--leaf); }
+.phone { margin-top: 10px; }
+.phone label { margin-bottom: 10px; }
+
+#ask { margin-bottom: 40px; }
+#remind { margin-bottom: 40px; }
+button.delete { display: block; margin-top: 24px; padding: 6px 0; color: var(--alert); background: none; font-weight: 600; }

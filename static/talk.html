@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Ask Ammamma</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="talk">
+<div id="demo" class="demo" hidden>Demo mode: replies are samples.</div>
+<main>
+  <div class="dots" id="dots" aria-hidden="true"></div>
+  <p id="question" aria-live="polite"></p>
+  <div>
+    <p id="status" role="status"></p>
+    <button id="talk" disabled></button><br>
+    <button id="replay" hidden></button>
+  </div>
+</main>
+<script>
+// Have a native speaker check these before the demo.
+const WORDS = {
+  "en-IN": { hello: (e, c) => `${e}, ${c} wants to hear your stories.`, start: "Start", speak: "Press and speak",
+    stop: "Press when finished", listening: "I am listening", thinking: "One moment…", replay: "Hear it again",
+    unheard: "I could not hear you. Please try again.", retry: "Try again", problem: "Something went wrong.",
+    mic: "Please allow the microphone, then press again.", bye: (c) => `Thank you. ${c} will hear this story.`, more: "Tell another story" },
+  "te-IN": { hello: (e, c) => `${e}, ${c}కి మీ కథలు వినాలని ఉంది.`, start: "మొదలు పెట్టండి", speak: "నొక్కి మాట్లాడండి",
+    stop: "అయిపోయాక నొక్కండి", listening: "వింటున్నాను", thinking: "ఒక్క నిమిషం…", replay: "మళ్ళీ వినండి",
+    unheard: "సరిగ్గా వినిపించలేదు. మళ్ళీ చెప్పండి.", retry: "మళ్ళీ ప్రయత్నించండి", problem: "ఏదో సమస్య వచ్చింది.",
+    mic: "మైక్రోఫోన్‌ను అనుమతించి, మళ్ళీ నొక్కండి.", bye: (c) => `ధన్యవాదాలు. ${c} ఈ కథ వింటారు.`, more: "ఇంకో కథ చెప్పండి" },
+  "ta-IN": { hello: (e, c) => `${e}, ${c}-க்கு உங்க கதைகளைக் கேக்கணுமாம்.`, start: "ஆரம்பிக்கலாம்", speak: "அழுத்திட்டுப் பேசுங்க",
+    stop: "முடிஞ்சதும் அழுத்துங்க", listening: "கேட்கிறேன்", thinking: "ஒரு நிமிடம்…", replay: "திரும்பக் கேளுங்க",
+    unheard: "சரியா கேக்கல. திரும்பச் சொல்லுங்க.", retry: "திரும்ப முயற்சி பண்ணுங்க", problem: "ஏதோ பிரச்சனை ஆயிடுச்சு.",
+    mic: "மைக்ரோஃபோனை அனுமதித்து, மீண்டும் அழுத்துங்கள்.", bye: (c) => `நன்றி. ${c} இந்தக் கதையைக் கேப்பாங்க.`, more: "இன்னொரு கதை சொல்லுங்க" },
+  "hi-IN": { hello: (e, c) => `${e}, ${c} आपकी कहानियाँ सुनना चाहते हैं।`, start: "शुरू करें", speak: "दबाकर बोलिए",
+    stop: "पूरा होने पर दबाइए", listening: "सुन रहे हैं", thinking: "एक मिनट…", replay: "फिर से सुनिए",
+    unheard: "ठीक से सुनाई नहीं दिया। फिर से बोलिए।", retry: "फिर कोशिश करें", problem: "कुछ गड़बड़ हो गई।",
+    mic: "माइक्रोफ़ोन की अनुमति दें, फिर दबाइए।", bye: (c) => `धन्यवाद। ${c} यह कहानी सुनेंगे।`, more: "एक और कहानी सुनाइए" },
+  "kn-IN": { hello: (e, c) => `${e}, ${c}ಗೆ ನಿಮ್ಮ ಕಥೆ ಕೇಳ್ಬೇಕಂತೆ.`, start: "ಶುರು ಮಾಡಿ", speak: "ಒತ್ತಿ ಮಾತಾಡಿ", stop: "ಮುಗಿದ ಮೇಲೆ ಒತ್ತಿ",
+    listening: "ಕೇಳುತ್ತಿದ್ದೇನೆ", thinking: "ಒಂದು ನಿಮಿಷ…", replay: "ಮತ್ತೆ ಕೇಳಿ", unheard: "ಸರಿಯಾಗಿ ಕೇಳಿಸ್ಲಿಲ್ಲ. ಇನ್ನೊಮ್ಮೆ ಹೇಳಿ.", retry: "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ",
+    problem: "ಏನೋ ತೊಂದರೆ ಆಯಿತು.", mic: "ಮೈಕ್ರೊಫೋನ್‌ಗೆ ಅನುಮತಿ ಕೊಟ್ಟು ಮತ್ತೆ ಒತ್ತಿ.", bye: (c) => `ಧನ್ಯವಾದಗಳು. ${c} ಈ ಕಥೆಯನ್ನು ಕೇಳುತ್ತಾರೆ.`, more: "ಇನ್ನೊಂದು ಕಥೆ ಹೇಳಿ" },
+  "ml-IN": { hello: (e, c) => `${e}, ${c}ക്ക് നിങ്ങളുടെ കഥ കേൾക്കണമെന്ന്.`, start: "തുടങ്ങാം", speak: "അമർത്തി സംസാരിക്കൂ", stop: "കഴിഞ്ഞാൽ അമർത്തൂ",
+    listening: "കേൾക്കുന്നുണ്ട്", thinking: "ഒരു നിമിഷം…", replay: "വീണ്ടും കേൾക്കൂ", unheard: "ശരിക്ക് കേട്ടില്ല. ഒന്നുകൂടി പറയൂ.", retry: "വീണ്ടും ശ്രമിക്കൂ",
+    problem: "എന്തോ പ്രശ്നമുണ്ടായി.", mic: "മൈക്രോഫോൺ അനുവദിച്ച് വീണ്ടും അമർത്തൂ.", bye: (c) => `നന്ദി. ${c} ഈ കഥ കേൾക്കും.`, more: "വേറൊരു കഥ പറയൂ" },
+  "mr-IN": { hello: (e, c) => `${e}, ${c} यांना तुमच्या गोष्टी ऐकायच्या आहेत.`, start: "सुरू करा", speak: "दाबून बोला", stop: "झाल्यावर दाबा",
+    listening: "ऐकत आहे", thinking: "एक मिनिट…", replay: "पुन्हा ऐका", unheard: "नीट ऐकू आलं नाही. पुन्हा सांगा.", retry: "पुन्हा प्रयत्न करा",
+    problem: "काहीतरी अडचण आली.", mic: "मायक्रोफोनला परवानगी द्या आणि पुन्हा दाबा.", bye: (c) => `धन्यवाद. ${c} ही गोष्ट ऐकतील.`, more: "आणखी एक गोष्ट सांगा" },
+  "gu-IN": { hello: (e, c) => `${e}, ${c} તમારી વાતો સાંભળવા માંગે છે.`, start: "શરૂ કરો", speak: "દબાવીને બોલો", stop: "પૂરું થાય ત્યારે દબાવો",
+    listening: "સાંભળું છું", thinking: "એક મિનિટ…", replay: "ફરી સાંભળો", unheard: "બરાબર સંભળાયું નહીં. ફરીથી બોલો.", retry: "ફરી પ્રયત્ન કરો",
+    problem: "કંઈક તકલીફ થઈ.", mic: "માઇક્રોફોનની મંજૂરી આપો અને ફરી દબાવો.", bye: (c) => `આભાર. ${c} આ વાત સાંભળશે.`, more: "બીજી વાત કહો" },
+  "bn-IN": { hello: (e, c) => `${e}, ${c} আপনার গল্প শুনতে চায়।`, start: "শুরু করুন", speak: "টিপে কথা বলুন", stop: "শেষ হলে টিপুন",
+    listening: "শুনছি", thinking: "এক মিনিট…", replay: "আবার শুনুন", unheard: "ঠিকমতো শুনতে পাইনি। আবার বলুন।", retry: "আবার চেষ্টা করুন",
+    problem: "কিছু একটা সমস্যা হয়েছে।", mic: "মাইক্রোফোনের অনুমতি দিয়ে আবার টিপুন।", bye: (c) => `ধন্যবাদ। ${c} এই গল্পটা শুনবে।`, more: "আরেকটা গল্প বলুন" },
+  "pa-IN": { hello: (e, c) => `${e}, ${c} ਤੁਹਾਡੀਆਂ ਕਹਾਣੀਆਂ ਸੁਣਨਾ ਚਾਹੁੰਦੇ ਹਨ।`, start: "ਸ਼ੁਰੂ ਕਰੋ", speak: "ਦਬਾ ਕੇ ਬੋਲੋ", stop: "ਪੂਰਾ ਹੋਣ 'ਤੇ ਦਬਾਓ",
+    listening: "ਸੁਣ ਰਹੇ ਹਾਂ", thinking: "ਇੱਕ ਮਿੰਟ…", replay: "ਫਿਰ ਸੁਣੋ", unheard: "ਠੀਕ ਤਰ੍ਹਾਂ ਸੁਣਿਆ ਨਹੀਂ। ਫਿਰ ਬੋਲੋ।", retry: "ਫਿਰ ਕੋਸ਼ਿਸ਼ ਕਰੋ",
+    problem: "ਕੋਈ ਸਮੱਸਿਆ ਆ ਗਈ।", mic: "ਮਾਈਕ੍ਰੋਫ਼ੋਨ ਦੀ ਇਜਾਜ਼ਤ ਦਿਓ ਅਤੇ ਫਿਰ ਦਬਾਓ।", bye: (c) => `ਧੰਨਵਾਦ। ${c} ਇਹ ਕਹਾਣੀ ਸੁਣਨਗੇ।`, more: "ਇੱਕ ਹੋਰ ਕਹਾਣੀ ਸੁਣਾਓ" },
+  "od-IN": { hello: (e, c) => `${e}, ${c} ଆପଣଙ୍କ କାହାଣୀ ଶୁଣିବାକୁ ଚାହୁଁଛନ୍ତି।`, start: "ଆରମ୍ଭ କରନ୍ତୁ", speak: "ଦବାଇ କୁହନ୍ତୁ", stop: "ସରିଲେ ଦବାନ୍ତୁ",
+    listening: "ଶୁଣୁଛି", thinking: "ଗୋଟିଏ ମିନିଟ୍…", replay: "ପୁଣି ଶୁଣନ୍ତୁ", unheard: "ଠିକ୍ ଭାବେ ଶୁଭିଲା ନାହିଁ। ପୁଣି କୁହନ୍ତୁ।", retry: "ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ",
+    problem: "କିଛି ଅସୁବିଧା ହେଲା।", mic: "ମାଇକ୍ରୋଫୋନକୁ ଅନୁମତି ଦେଇ ପୁଣି ଦବାନ୍ତୁ।", bye: (c) => `ଧନ୍ୟବାଦ। ${c} ଏହି କାହାଣୀ ଶୁଣିବେ।`, more: "ଆଉ ଗୋଟିଏ କାହାଣୀ କୁହନ୍ତୁ" },
+};
+// Shown before the first press, so nobody is recorded without knowing.
+const NOTICE = {
+  "en-IN": "Your voice will be recorded, and your family can hear it.",
+  "te-IN": "మీరు మాట్లాడేది రికార్డ్ అవుతుంది. మీ ఇంట్లోవాళ్ళు వింటారు.",
+  "ta-IN": "நீங்க பேசுறது ரெக்கார்ட் ஆகும். உங்க வீட்டுல இருக்கறவங்க அதைக் கேக்கலாம்.",
+  "hi-IN": "आपकी बातें रिकॉर्ड होंगी, और घरवाले उन्हें सुन सकेंगे।",
+  "kn-IN": "ನೀವು ಮಾತಾಡೋದು ರೆಕಾರ್ಡ್ ಆಗುತ್ತೆ. ನಿಮ್ಮ ಮನೆಯವರು ಕೇಳ್ಬಹುದು.",
+  "ml-IN": "പറയുന്നത് റെക്കോർഡ് ആവും. വീട്ടിലുള്ളവർക്ക് കേൾക്കാം.",
+  "mr-IN": "तुमचं बोलणं रेकॉर्ड होईल, आणि घरचे ते ऐकू शकतील.",
+  "gu-IN": "તમારી વાતો રેકોર્ડ થશે, અને ઘરના લોકો એ સાંભળી શકશે.",
+  "bn-IN": "আপনার কথা রেকর্ড হবে, আর বাড়ির লোক শুনতে পারবে।",
+  "pa-IN": "ਤੁਹਾਡੀਆਂ ਗੱਲਾਂ ਰਿਕਾਰਡ ਹੋਣਗੀਆਂ, ਤੇ ਘਰ ਦੇ ਸੁਣ ਸਕਣਗੇ।",
+  "od-IN": "ଆପଣଙ୍କ କଥା ରେକର୍ଡ ହେବ, ଆଉ ଘର ଲୋକ ଶୁଣିପାରିବେ।"
+};
+const CLIP_MS = 25000;   // Saaras takes up to 30 s per request
+const MAX_CLIPS = 8;
+
+const $ = (id) => document.getElementById(id);
+const token = location.pathname.split("/").pop();
+const base = "/api/talk/" + token;
+let w = WORDS["en-IN"], info, interview, onPress = null;
+let voice = new Audio();
+let acks = [], nextAck = 0, ackDone = Promise.resolve();
+// "Mm, okay" the moment she finishes, so she is never left in silence.
+function acknowledge() {
+  if (!acks.length) return;
+  const ack = acks[nextAck++ % acks.length];
+  ackDone = new Promise((done) => {
+    ack.onended = ack.onerror = done;
+    setTimeout(done, 2500);
+    ack.currentTime = 0;
+    ack.play().catch(done);
+  });
+}
+async function loadAcks() {
+  try {
+    const res = await fetch(base + "/acks");
+    if (res.ok) acks = (await res.json()).map((url) => Object.assign(new Audio(url), { preload: "auto" }));
+  } catch { /* the app works without them */ }
+}
+// Never talks over the "mm, okay".
+async function speak(url) {
+  if (!url) return;
+  await ackDone;
+  voice.src = url;
+  voice.play().catch(() => {});
+}
+
+function show(label, status, action, listening = false) {
+  $("talk").textContent = label;
+  $("talk").className = listening ? "listening" : "";
+  $("talk").disabled = !action;
+  $("status").textContent = status;
+  onPress = action;
+}
+$("talk").onclick = () => onPress && onPress();
+
+async function post(path, body) {
+  const res = await fetch(base + path, { method: "POST", body });
+  if (!res.ok) throw new Error(res.status);
+  return res.json();
+}
+// Any failed step can be pressed again without losing the recording.
+async function attempt(step) {
+  show(w.thinking, "", null);
+  $("replay").hidden = true;
+  try { await step(); }
+  catch (e) { console.error(e); show(w.retry, w.problem, () => attempt(step)); }
+}
+
+function showQuestion(q) {
+  if (q.done) {
+    $("dots").replaceChildren();
+    const bye = q.thanks || w.bye(info.child_name);
+    speak(q.audio);
+    // If there was no story this time, only say thank you.
+    $("question").textContent = q.story || q.thanks ? bye : bye.slice(0, bye.search(/[.।]/) + 1);
+    show(w.more, "", () => attempt(begin));
+    return;
+  }
+  $("dots").replaceChildren(...Array.from({ length: q.total }, (_, i) =>
+    Object.assign(document.createElement("i"), { className: i < q.number ? "on" : "" })));
+  $("question").textContent = q.question;
+  if (q.audio) {
+    speak(q.audio);
+    $("replay").hidden = false;
+  }
+  show(w.speak, "", record);
+}
+const begin = async () => {
+  if (!acks.length) loadAcks();
+  const q = await post("/start");
+  interview = q.interview_id;
+  showQuestion(q);
+};
+const goNext = async () => showQuestion(await post(`/${interview}/next`));
+
+async function record() {
+  voice.pause();
+  $("replay").hidden = true;
+  show(w.thinking, "", null);
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch { show(w.speak, w.mic, record); return; }
+
+  const clips = [];
+  let recorder, timer, stopped = false;
+  const finish = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    const form = new FormData();
+    clips.forEach((c, i) => form.append("clips", c, `clip${i}`));
+    if (!clips.length) { show(w.speak, w.unheard, record); return; }
+    const send = async () => {
+      const { heard, audio } = await post(`/${interview}/answer`, form);
+      if (!heard) { speak(audio); show(w.speak, w.unheard, record); return; }
+      await attempt(goNext);
+    };
+    attempt(send);
+  };
+  // A fresh recorder for each clip, so every clip is a complete, playable file.
+  const nextClip = () => {
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = (e) => { if (e.data.size) clips.push(e.data); };
+    recorder.onstop = () => {
+      clearTimeout(timer);
+      if (stopped || clips.length >= MAX_CLIPS) finish(); else nextClip();
+    };
+    recorder.start();
+    timer = setTimeout(() => recorder.state === "recording" && recorder.stop(), CLIP_MS);
+  };
+  nextClip();
+  show(w.stop, w.listening, () => {
+    stopped = true;
+    acknowledge();
+    show(w.thinking, "", null);
+    if (recorder.state === "recording") recorder.stop();
+  }, true);
+}
+
+$("replay").onclick = () => { voice.currentTime = 0; voice.play().catch(() => {}); };
+
+(async () => {
+  try {
+    const res = await fetch(base);
+    if (!res.ok) throw new Error(res.status);
+    info = await res.json();
+    w = WORDS[info.lang];
+    document.documentElement.lang = info.lang;
+    $("demo").hidden = !info.demo;
+    $("replay").textContent = w.replay;
+    $("question").textContent = w.hello(info.elder_name, info.child_name);
+    show(w.start, NOTICE[info.lang], () => attempt(begin));
+  } catch {
+    $("question").textContent = "This link does not work. Ask your family for a new one.";
+    $("talk").hidden = true;
+  }
+})();
+</script>
+</body>
+</html>
