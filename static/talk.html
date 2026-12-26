@@ -10,6 +10,7 @@
 <div id="demo" class="demo" hidden>Demo mode: replies are samples.</div>
 <main>
   <div class="dots" id="dots" aria-hidden="true"></div>
+  <img id="photo" class="photo" alt="" hidden>
   <p id="question" aria-live="polite"></p>
   <div>
     <p id="status" role="status"></p>
@@ -128,8 +129,23 @@ async function attempt(step) {
   catch (e) { console.error(e); show(w.retry, w.problem, () => attempt(step)); }
 }
 
+// Keeps her screen on while she talks. The phone lets go of this when she leaves the page.
+let awake = null;
+async function stayAwake() {
+  try { if (!awake || awake.released) awake = await navigator.wakeLock.request("screen"); } catch { /* not on this phone */ }
+}
+document.addEventListener("visibilitychange", () => { if (interview && !document.hidden) stayAwake(); });
+
+function showPhoto(url) {
+  $("photo").hidden = !url;
+  if (url) $("photo").src = url; else $("photo").removeAttribute("src");
+}
+
 function showQuestion(q) {
   if (q.done) {
+    showPhoto(null);
+    interview = null;
+    if (awake) awake.release().catch(() => {});
     $("dots").replaceChildren();
     const bye = q.thanks || w.bye(info.child_name);
     speak(q.audio);
@@ -149,8 +165,10 @@ function showQuestion(q) {
 }
 const begin = async () => {
   if (!acks.length) loadAcks();
+  stayAwake();
   const q = await post("/start");
   interview = q.interview_id;
+  showPhoto(q.photo);     // stays up for the whole interview
   showQuestion(q);
 };
 const goNext = async () => showQuestion(await post(`/${interview}/next`));

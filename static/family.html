@@ -8,7 +8,7 @@
 </head>
 <body>
 <div id="demo" class="demo" hidden>Demo mode: replies are samples. Add your Sarvam key to use real ones.</div>
-<div id="trial" class="trial" hidden>Trial site: stories here can be erased at any time. Save the book to keep them.</div>
+<div id="trial" class="trial" hidden>Trial site: stories here can be erased at any time. Download them to keep them.</div>
 <main>
   <h1 id="heading">Loading…</h1>
   <p class="soft">Bookmark this page. Anyone with its link can hear the recordings.</p>
@@ -22,11 +22,16 @@
   <form id="ask" hidden>
     <label><span id="askTitle"></span>
       <input id="wish" maxlength="200" placeholder="How did you meet Thatha?" autocomplete="off"></label>
+    <div class="ideas" id="ideas" aria-label="Question ideas"></div>
+    <img id="wishPhoto" class="photo" alt="The photo they will see" hidden>
+    <label>Ask about an old photo (optional)
+      <input type="file" id="photo" accept="image/*"></label>
     <button>Ask this next</button> <button type="button" class="plain" id="unask" hidden>Remove</button>
     <p id="askNote" class="soft" role="status"></p>
   </form>
   <p id="early" class="soft" hidden>Sarvam is still learning this language. Please check each story against the original words.</p>
-  <p id="book" hidden><a class="button" id="openBook">Make a story book</a></p>
+  <p id="book" hidden><a class="button" id="openBook">Make a story book</a>
+    <a class="button" id="download">Download everything</a></p>
   <section id="stories"></section>
   <section id="remind" class="row" hidden>
     <h2>Call every Sunday</h2>
@@ -148,7 +153,41 @@ function showWish(wish) {
   $("askNote").textContent = wish ? "This will be the first question next time." : "";
 }
 $("ask").onsubmit = (e) => { e.preventDefault(); saveWish($("wish").value); };
-$("unask").onclick = () => saveWish("");
+$("unask").onclick = async () => { await saveWish(""); load(); };
+for (const idea of ["Who was your best friend at school?", "What got you into trouble as a child?",
+  "What was your wedding day like?", "What did you want to be when you grew up?", "Which festival did you love most?"]) {
+  const chip = el("button", { type: "button", className: "plain", textContent: idea });
+  chip.onclick = () => { $("wish").value = idea; $("wish").focus(); };
+  $("ideas").append(chip);
+}
+
+// Shrinks the photo here first. That is quicker to send, and drops hidden details such as where it was taken.
+async function smaller(file) {
+  const image = await createImageBitmap(file);
+  const scale = Math.min(1, 1400 / Math.max(image.width, image.height));
+  const canvas = el("canvas", { width: Math.round(image.width * scale), height: Math.round(image.height * scale) });
+  const paint = canvas.getContext("2d");
+  paint.fillStyle = "#fff";
+  paint.fillRect(0, 0, canvas.width, canvas.height);
+  paint.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return new Promise((done, fail) => canvas.toBlob((b) => b ? done(b) : fail(new Error("empty")), "image/jpeg", .85));
+}
+$("photo").onchange = async () => {
+  const file = $("photo").files[0];
+  if (!file) return;
+  $("askNote").textContent = "Adding the photo…";
+  try {
+    const typed = $("wish").value.trim();
+    const form = new FormData();
+    form.append("photo", await smaller(file), "photo.jpg");
+    const res = await fetch(api + "/photo", { method: "POST", body: form });
+    if (!res.ok) throw new Error(res.status);
+    if (typed) await saveWish(typed);
+    $("wish").blur();
+    await load();
+  } catch { $("askNote").textContent = "That photo could not be added. Please try another one."; }
+  $("photo").value = "";
+};
 
 let phone = "";
 const whatsApp = (text, to = "") => `https://wa.me/${to.replace("+", "")}?text=${encodeURIComponent(text)}`;
@@ -199,6 +238,7 @@ function storyCard(s, elder, groups) {
     if (s.quote_en && s.quote_en !== s.quote) quote.append(el("small", { dir: "ltr", textContent: s.quote_en }));
     card.append(quote);
   }
+  if (s.photo) card.append(el("img", { className: "photo", src: s.photo, alt: "The photo they talked about" }));
   card.append(story, reader(s, title, story, groups));
 
   const play = el("button", { className: "plain", textContent: "Play their voice" });
@@ -225,6 +265,7 @@ async function load() {
   $("trial").hidden = !d.temporary;
   $("book").hidden = !d.stories.length;
   $("openBook").href = location.pathname + "/book";
+  $("download").href = api + "/download";
   $("heading").textContent = d.elder_name + "'s stories";
   $("shareTitle").textContent = `Send this link to ${d.elder_name}. It asks in ${d.language}` +
     (d.speaks === d.language ? "." : ` and they can answer in ${d.speaks}.`);
@@ -233,6 +274,8 @@ async function load() {
   phone = d.phone;
   $("askTitle").textContent = `What do you want to know about ${d.elder_name}?`;
   if (document.activeElement !== $("wish")) showWish(d.wish);
+  $("wishPhoto").hidden = !d.wish_photo;
+  if (d.wish_photo) $("wishPhoto").src = d.wish_photo; else $("wishPhoto").removeAttribute("src");
   $("ask").hidden = $("remind").hidden = $("erase").hidden = false;
   $("ics").href = api + "/reminder.ics";
   $("google").href = "https://calendar.google.com/calendar/render?" + new URLSearchParams({

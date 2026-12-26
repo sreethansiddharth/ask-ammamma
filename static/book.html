@@ -40,6 +40,7 @@ function page(s) {
   const leave = el("button", { type: "button", className: "plain screen", textContent: "Leave this story out" });
   const node = el("article", { className: "page" }, leave,
     el("p", { className: "soft date", textContent: when(s.created) }), title, story);
+  if (s.photo) story.before(el("img", { className: "photo", src: s.photo, alt: "" }));
   if (s.quote) node.append(el("blockquote", { dir: "auto", textContent: s.quote }));
   // What they asked not to talk about stays out of anything printed.
   const words = s.answers.filter((a) => !a.private);

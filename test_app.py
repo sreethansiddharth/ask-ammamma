@@ -623,3 +623,67 @@ def test_a_host_that_erases_files_says_so(family, monkeypatch):
 def test_the_host_file_never_holds_the_key():
     text = (application.ROOT / "render.yaml").read_text(encoding="utf-8")
     assert "sync: false" in text.split("SARVAM_API_KEY")[1].split("- key")[0]
+
+
+JPEG = b"\xff\xd8\xff\xe0 a small photo"
+
+
+def send_photo(api, data=JPEG):
+    return client.post(f"{api}/photo", files={"photo": ("p.jpg", data, "image/jpeg")})
+
+
+def test_a_photo_is_shown_with_the_question_and_kept_with_the_story(family):
+    api, talk = family
+    assert send_photo(api).status_code == 200
+    page = client.get(api).json()
+    assert page["wish"] == application.PHOTO_QUESTION and client.get(page["wish_photo"]).content == JPEG
+    client.post(f"{api}/question", json={"text": "Who is next to you?"})
+    assert client.get(api).json()["wish_photo"]             # a new question keeps the photo
+    first = client.post(f"{talk}/start").json()
+    assert client.get(first["photo"]).content == JPEG
+    assert client.get(api).json()["wish_photo"] is None     # used once
+    iid = first["interview_id"]
+    for _ in range(3):
+        client.post(f"{talk}/{iid}/answer", files=CLIP)
+        client.post(f"{talk}/{iid}/next")
+    story = client.get(api).json()["stories"][0]
+    assert client.get(story["photo"]).content == JPEG
+    client.delete(f"{api}/stories/{iid}")
+    assert not (application.PHOTOS / story["photo"].split("/")[-1]).exists()
+
+
+def test_photos_are_private_and_checked(family):
+    api, _ = family
+    assert send_photo(api, b"<html>").status_code == 422
+    assert send_photo(api, JPEG + b"0" * application.MAX_PHOTO_BYTES).status_code == 413
+    send_photo(api)
+    name = client.get(api).json()["wish_photo"].split("/")[-1]
+    body = {"elder_name": "A", "relation": "aunt", "child_name": "B", "speaks": "hi-IN"}
+    other = "/api" + client.post("/api/families", json=body).json()["family_url"]
+    assert client.get(f"{other}/photo/{name}").status_code == 404
+    send_photo(api)                                         # replacing it deletes the old one
+    assert not (application.PHOTOS / name).exists()
+    name = client.get(api).json()["wish_photo"].split("/")[-1]
+    client.post(f"{api}/question", json={"text": ""})
+    assert not (application.PHOTOS / name).exists() and client.get(api).json()["wish_photo"] is None
+    send_photo(api)
+    name = client.get(api).json()["wish_photo"].split("/")[-1]
+    client.delete(api)
+    assert not (application.PHOTOS / name).exists()
+
+
+def test_download_holds_every_story_and_recording(family):
+    import io
+    import zipfile
+    api, talk = family
+    assert client.get(f"{api}/download").status_code == 404
+    send_photo(api)
+    finish_interview(talk)
+    finish_interview(talk)
+    res = client.get(f"{api}/download")
+    pack = zipfile.ZipFile(io.BytesIO(res.content))
+    names = pack.namelist()
+    assert sum(n.endswith("story.txt") for n in names) == 2
+    assert sum(".webm" in n for n in names) == 6 and sum(n.endswith("photo.jpg") for n in names) == 1
+    story = client.get(api).json()["stories"][0]
+    assert story["title"] in pack.read(next(n for n in names if n.endswith("story.txt"))).decode("utf-8-sig")

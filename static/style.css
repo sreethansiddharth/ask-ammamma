@@ -121,3 +121,16 @@ button.delete { display: block; margin-top: 24px; padding: 6px 0; color: var(--a
   .book blockquote, .book .answer { break-inside: avoid; }
 }
 .trial { padding: 9px 20px; text-align: center; font-size: 15px; background: var(--mist); }
+
+/* an old photo to talk about */
+.photo { display: block; max-width: 100%; max-height: 360px; border-radius: 12px; margin: 0 0 16px; }
+.talk .photo { max-height: 26dvh; margin: 0; }
+@media (max-height: 700px) {
+  .photo:not([hidden]) ~ #question { font-size: 21px; }
+  .photo:not([hidden]) ~ div #talk { width: 140px; height: 140px; padding: 12px; font-size: 19px; }
+  .photo:not([hidden]) ~ div #status { min-height: 0; margin-bottom: 8px; font-size: 18px; }
+  .talk .photo { max-height: 22dvh; }
+}
+.ideas { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 18px; }
+.ideas button { padding: 8px 12px; font-size: 15px; font-weight: 600; text-align: left; }
+@media print { .book .photo { max-height: 80mm; break-inside: avoid; } }

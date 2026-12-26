@@ -5,6 +5,8 @@ import os
 import re
 import secrets
 import sqlite3
+import tempfile
+import zipfile
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -13,17 +15,22 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 
 import sarvam_client as sarvam
 
 ROOT = Path(__file__).parent
 DATA = sarvam.DATA
 ANSWERS = DATA / "answers"
-ANSWERS.mkdir(parents=True, exist_ok=True)
+PHOTOS = DATA / "photos"
+for _folder in (ANSWERS, PHOTOS):
+    _folder.mkdir(parents=True, exist_ok=True)
 
 ANSWERS_PER_STORY = 3
 MAX_CLIPS = 8                       # 8 clips x 25 s = a little over 3 minutes
 MAX_CLIP_BYTES = 5 * 1024 * 1024
+MAX_PHOTO_BYTES = 3 * 1024 * 1024   # the page shrinks photos before sending them
+PHOTO_QUESTION = "What do you remember about this photo?"
 DAILY_INTERVIEWS = int(os.getenv("DAILY_INTERVIEWS", "40"))  # protects your credits
 TEMPORARY = os.getenv("TEMPORARY_STORAGE", "") == "1"     # this host erases files when it restarts
 
@@ -90,6 +97,9 @@ with db() as _con:   # databases made before `speaks` existed
 with db() as _con:
     if "private" not in [c["name"] for c in _con.execute("PRAGMA table_info(turns)")]:
         _con.execute("ALTER TABLE turns ADD COLUMN private INTEGER DEFAULT 0")
+    for _table in ("turns", "wishes"):      # an old photo the family wants to ask about
+        if "photo" not in [c["name"] for c in _con.execute(f"PRAGMA table_info({_table})")]:
+            _con.execute(f"ALTER TABLE {_table} ADD COLUMN photo TEXT")
 
 
 def one(con, sql, *args):
@@ -154,6 +164,7 @@ def question_payload(family, turn, number):
         "question": question,
         "question_en": turn["question_en"],
         "audio": say(question, family["lang"]),
+        "photo": f"/api/talk/{family['talk_token']}/photo/{turn['photo']}" if turn.get("photo") else None,
     }
 
 
@@ -222,9 +233,16 @@ def remove_recordings(con, interview_id: str):
         con.execute("UPDATE turns SET clips = '[]' WHERE id = ?", (t["id"],))
 
 
+def remove_photos(con, table: str, column: str, value):
+    for row in many(con, f"SELECT photo FROM {table} WHERE {column} = ? AND photo IS NOT NULL", value):
+        (PHOTOS / row["photo"]).unlink(missing_ok=True)
+    con.execute(f"UPDATE {table} SET photo = NULL WHERE {column} = ?", (value,))
+
+
 def remove_interview(con, interview: dict):
-    """Her voice, her words, the story, its translations and the versions read aloud."""
+    """Her voice, her words, the photo, the story, its translations and the versions read aloud."""
     remove_recordings(con, interview["id"])
+    remove_photos(con, "turns", "interview_id", interview["id"])
     versions = many(con, "SELECT lang, story FROM translations WHERE interview_id = ?", interview["id"])
     card = json.loads(interview["story"] or "null")
     if card:
@@ -256,6 +274,7 @@ def delete_family(token: str):
         family = get_family(con, "family_token", token)
         for interview in many(con, "SELECT * FROM interviews WHERE family_id = ?", family["id"]):
             remove_interview(con, interview)
+        remove_photos(con, "wishes", "family_id", family["id"])
         con.execute("DELETE FROM wishes WHERE family_id = ?", (family["id"],))
         con.execute("DELETE FROM families WHERE id = ?", (family["id"],))
     return {"ok": True}
@@ -273,10 +292,90 @@ def save_question(token: str, body: Wish):
         raise HTTPException(400, "For her safety, this app never asks about banks, PINs or passwords.")
     with db() as con:
         family = get_family(con, "family_token", token)
-        con.execute("DELETE FROM wishes WHERE family_id = ?", (family["id"],))
         if text:
-            con.execute("INSERT INTO wishes VALUES (?,?)", (family["id"], text))
+            con.execute("INSERT INTO wishes (family_id, text) VALUES (?,?)"
+                        " ON CONFLICT(family_id) DO UPDATE SET text = excluded.text", (family["id"], text))
+        else:
+            remove_photos(con, "wishes", "family_id", family["id"])
+            con.execute("DELETE FROM wishes WHERE family_id = ?", (family["id"],))
     return {"wish": text}
+
+
+@app.post("/api/family/{token}/photo")
+def save_photo(token: str, photo: UploadFile = File(...)):
+    """An old photo to show her with the next question."""
+    data = photo.file.read(MAX_PHOTO_BYTES + 1)
+    if len(data) > MAX_PHOTO_BYTES:
+        raise HTTPException(413, "That photo is too large")
+    if not data.startswith(b"\xff\xd8\xff"):
+        raise HTTPException(422, "Please send a JPEG photo")
+    name = f"{secrets.token_hex(12)}.jpg"
+    with db() as con:
+        family = get_family(con, "family_token", token)
+        (PHOTOS / name).write_bytes(data)
+        remove_photos(con, "wishes", "family_id", family["id"])
+        con.execute("INSERT INTO wishes (family_id, text, photo) VALUES (?,?,?)"
+                    " ON CONFLICT(family_id) DO UPDATE SET photo = excluded.photo",
+                    (family["id"], PHOTO_QUESTION, name))
+    return {"ok": True}
+
+
+def photo_file(family: dict, name: str):
+    with db() as con:
+        mine = one(con, "SELECT 1 FROM wishes WHERE family_id = ? AND photo = ? UNION"
+                        " SELECT 1 FROM turns JOIN interviews i ON i.id = interview_id"
+                        " WHERE i.family_id = ? AND photo = ?", family["id"], name, family["id"], name)
+    if not mine:
+        raise HTTPException(404)
+    return FileResponse(PHOTOS / name, media_type="image/jpeg")
+
+
+@app.get("/api/family/{token}/photo/{name}")
+def family_photo(token: str, name: str):
+    with db() as con:
+        family = get_family(con, "family_token", token)
+    return photo_file(family, name)
+
+
+@app.get("/api/talk/{token}/photo/{name}")
+def talk_photo(token: str, name: str):
+    with db() as con:
+        family = get_family(con, "talk_token", token)
+    return photo_file(family, name)
+
+
+@app.get("/api/family/{token}/download")
+def download(token: str):
+    """Every story, translation, recording and photo in one zip file."""
+    with db() as con:
+        family = get_family(con, "family_token", token)
+        interviews = many(con, "SELECT * FROM interviews WHERE family_id = ? AND story IS NOT NULL"
+                               " AND story != 'null' ORDER BY created, rowid", family["id"])
+        for item in interviews:
+            item["turns"] = many(con, "SELECT * FROM turns WHERE interview_id = ? AND answer IS NOT NULL"
+                                      " ORDER BY id", item["id"])
+            item["translations"] = many(con, "SELECT * FROM translations WHERE interview_id = ?", item["id"])
+    if not interviews:
+        raise HTTPException(404, "There are no stories to download yet")
+    handle, path = tempfile.mkstemp(suffix=".zip")
+    os.close(handle)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as pack:
+        for n, item in enumerate(interviews, 1):
+            folder, card = f"story-{n:02}-{item['created'][:10]}", json.loads(item["story"])
+            parts = [card["title"], card["story"], "In their own words"]
+            parts += [f"{t['question_en']}\n{t['answer']}" for t in item["turns"]]
+            for v in item["translations"]:
+                name = sarvam.WORLD[v["lang"]][0] if v["lang"] in sarvam.WORLD else sarvam.language_name(v["lang"])
+                parts += [f"--- {name} ---", v["title"], v["story"]]
+            pack.writestr(f"{folder}/story.txt", "\ufeff" + "\n\n".join(parts) + "\n")
+            for a, t in enumerate(item["turns"], 1):
+                for c, clip_name in enumerate(json.loads(t["clips"]), 1):
+                    if (ANSWERS / clip_name).exists():
+                        pack.write(ANSWERS / clip_name, f"{folder}/answer-{a}-part-{c}{Path(clip_name).suffix}")
+                if t["photo"] and (PHOTOS / t["photo"]).exists():
+                    pack.write(PHOTOS / t["photo"], f"{folder}/photo.jpg")
+    return FileResponse(path, media_type="application/zip", filename="family-stories.zip",
+                        background=BackgroundTask(os.unlink, path))
 
 
 def next_sunday() -> date:
@@ -324,7 +423,7 @@ def save_phone(token: str, body: Phone):
 def family_home(token: str):
     with db() as con:
         family = get_family(con, "family_token", token)
-        wish = one(con, "SELECT text FROM wishes WHERE family_id = ?", family["id"])
+        wish = one(con, "SELECT text, photo FROM wishes WHERE family_id = ?", family["id"])
         interviews = many(
             con, "SELECT * FROM interviews WHERE family_id = ? AND story IS NOT NULL AND story != 'null'"
                  " ORDER BY created DESC, rowid DESC", family["id"])
@@ -335,6 +434,7 @@ def family_home(token: str):
             stories.append({
                 "id": item["id"], "created": item["created"], "called": bool(item["called"]),
                 **json.loads(item["story"]),
+                "photo": next((f"/api/family/{token}/photo/{t['photo']}" for t in turns if t["photo"]), None),
                 "answers": [{
                     "question_en": t["question_en"], "answer": t["answer"], "private": bool(t["private"]),
                     "clips": [f"/api/family/{token}/clip/{c}" for c in json.loads(t["clips"])],
@@ -345,6 +445,7 @@ def family_home(token: str):
         "language": sarvam.language_name(family["lang"]),
         "speaks": sarvam.language_name(family["speaks"]),
         "phone": family["phone"] or "", "wish": wish["text"] if wish else "",
+        "wish_photo": f"/api/family/{token}/photo/{wish['photo']}" if wish and wish["photo"] else None,
         "sunday": next_sunday().strftime("%Y%m%d"),
         "early": family["speaks"] in sarvam.EARLY,
         "talk_url": f"/talk/{family['talk_token']}", "stories": stories, "demo": sarvam.DEMO,
@@ -439,7 +540,7 @@ def start(token: str):
     with db() as con:
         family = get_family(con, "talk_token", token)
         today = (one(con, "SELECT n FROM starts WHERE day = date('now')") or {"n": 0})["n"]
-        wish = one(con, "SELECT text FROM wishes WHERE family_id = ?", family["id"])
+        wish = one(con, "SELECT text, photo FROM wishes WHERE family_id = ?", family["id"])
         done = one(con, "SELECT COUNT(*) n FROM interviews WHERE family_id = ?"
                         " AND story IS NOT NULL AND story != 'null'", family["id"])["n"]
     if today >= DAILY_INTERVIEWS:
@@ -452,11 +553,15 @@ def start(token: str):
     with db() as con:
         con.execute("INSERT INTO starts VALUES (date('now'), 1) ON CONFLICT(day) DO UPDATE SET n = n + 1")
         if wish:    # asked once; a newer question typed meanwhile stays
-            con.execute("DELETE FROM wishes WHERE family_id = ? AND text = ?", (family["id"], wish["text"]))
+            con.execute("DELETE FROM wishes WHERE family_id = ? AND text = ? AND photo IS ?",
+                        (family["id"], wish["text"], wish["photo"]))
         con.execute("INSERT INTO interviews (id, family_id) VALUES (?,?)",
                     (interview_id, family["id"]))
-        con.execute("INSERT INTO turns (interview_id, question, question_en) VALUES (?,?,?)",
-                    (interview_id, question["question"], question["question_en"]))
+        # Two people may open the link at once: only a photo that still exists goes with the question.
+        photo = wish["photo"] if wish and wish["photo"] and (PHOTOS / wish["photo"]).exists() else None
+        question = question | {"photo": photo}
+        con.execute("INSERT INTO turns (interview_id, question, question_en, photo) VALUES (?,?,?,?)",
+                    (interview_id, question["question"], question["question_en"], photo))
     return {"interview_id": interview_id} | question_payload(family, question, 1)
 
 
@@ -516,6 +621,7 @@ def next_step(token: str, interview_id: str):
                         (json.dumps(story, ensure_ascii=False), interview_id))
             if story is None:       # nothing to keep, so keep no recording either
                 remove_recordings(con, interview_id)
+                remove_photos(con, "turns", "interview_id", interview_id)
         return goodbye(family, story is not None)   # None: nothing to tell this time
     question = ask_sarvam(sarvam.follow_up, family, turns)
     with db() as con:

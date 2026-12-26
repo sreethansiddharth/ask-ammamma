@@ -96,6 +96,8 @@ This translates a short story and back again, then checks that the facts survive
 ## What the family can do
 
 - Type a question to ask her next, such as "How did you meet Thatha?"
+- Add an old photo, which she sees on her screen while she answers
+- Download every story, recording and photo in one zip file
 - Call her in one tap, or add a weekly call to the calendar
 - Make a story book to print or save as a PDF, in any of those languages, leaving out any story
 - Read a story in 54 languages, hear it in 11, and share it on WhatsApp
