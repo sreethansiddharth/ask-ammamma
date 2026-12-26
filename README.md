@@ -4,6 +4,10 @@ An AI interviewer that collects your grandparents' stories in their own language
 
 Your grandmother opens a link and presses one button. It asks her a question aloud in one of 11 languages, listens, and asks a follow-up about what she said. After three answers you get her story in English, her own voice, and a specific thing to call and ask about.
 
+Try it: https://ask-ammamma.onrender.com (it may take a minute to wake up)
+
+Watch it: [17-second recording](demo/checkpoint-2.mp4) of the live app. The speaker is a computer test voice.
+
 ## Sarvam products used
 
 | Product | Job |
