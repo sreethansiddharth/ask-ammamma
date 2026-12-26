@@ -687,3 +687,47 @@ def test_download_holds_every_story_and_recording(family):
     assert sum(".webm" in n for n in names) == 6 and sum(n.endswith("photo.jpg") for n in names) == 1
     story = client.get(api).json()["stories"][0]
     assert story["title"] in pack.read(next(n for n in names if n.endswith("story.txt"))).decode("utf-8-sig")
+
+
+WEBM = b"\x1a\x45\xdf\xa3 a voice message"
+
+
+def send_note(api, data=WEBM):
+    return client.post(f"{api}/note", files={"note": ("note", data, "audio/webm")})
+
+
+def test_her_family_s_voice_waits_until_she_has_heard_it(family):
+    api, talk = family
+    assert client.get(talk).json()["note"] is None
+    send_note(api)
+    first = client.get(talk).json()["note"]
+    assert client.get(first).content == WEBM and client.get(api).json()["note"]["heard"] is False
+    assert client.get(talk).json()["note"] == first         # still waiting: she has not heard it all
+    send_note(api, WEBM + b"2")                             # a newer one replaces it
+    client.post(first + "/heard")                           # hearing the old one does not count
+    second = client.get(talk).json()["note"]
+    assert second and second != first and client.get(first).status_code == 404
+    client.post(second + "/heard")
+    assert client.get(talk).json()["note"] is None and client.get(api).json()["note"]["heard"] is True
+
+
+def test_voice_messages_are_private_checked_and_deleted(family):
+    api, _ = family
+    assert send_note(api, b"<html>").status_code == 422
+    send_note(api)
+    name = client.get(api).json()["note"]["audio"].split("/")[-1]
+    body = {"elder_name": "A", "relation": "aunt", "child_name": "B", "speaks": "hi-IN"}
+    other = "/api" + client.post("/api/families", json=body).json()["family_url"]
+    assert client.get(f"{other}/note/{name}").status_code == 404
+    client.delete(f"{api}/note")
+    assert not (application.NOTES / name).exists() and client.get(api).json()["note"] is None
+    send_note(api)
+    name = client.get(api).json()["note"]["audio"].split("/")[-1]
+    client.delete(api)
+    assert not (application.NOTES / name).exists()
+
+
+def test_the_message_line_exists_in_every_language():
+    page = (application.ROOT / "static" / "talk.html").read_text(encoding="utf-8")
+    block = page.split("const MESSAGE = {")[1].split("};")[0]
+    assert all(f'"{code}"' in block for code in sarvam.LANGUAGES)

@@ -73,6 +73,20 @@ const NOTICE = {
   "pa-IN": "ਤੁਹਾਡੀਆਂ ਗੱਲਾਂ ਰਿਕਾਰਡ ਹੋਣਗੀਆਂ, ਤੇ ਘਰ ਦੇ ਸੁਣ ਸਕਣਗੇ।",
   "od-IN": "ଆପଣଙ୍କ କଥା ରେକର୍ଡ ହେବ, ଆଉ ଘର ଲୋକ ଶୁଣିପାରିବେ।"
 };
+// Shown while the family's own voice message plays.
+const MESSAGE = {
+  "en-IN": (c) => `Here is a message from ${c}.`,
+  "te-IN": (c) => `${c} పంపిన మెసేజ్ వినండి.`,
+  "ta-IN": (c) => `${c} அனுப்பின மெசேஜைக் கேளுங்க.`,
+  "hi-IN": (c) => `${c} का मैसेज सुनिए।`,
+  "kn-IN": (c) => `${c} ಕಳಿಸಿದ ಮೆಸೇಜ್ ಕೇಳಿ.`,
+  "ml-IN": (c) => `${c} അയച്ച മെസേജ് കേൾക്കൂ.`,
+  "mr-IN": (c) => `${c} यांचा मेसेज ऐका.`,
+  "gu-IN": (c) => `${c} નો મેસેજ સાંભળો.`,
+  "bn-IN": (c) => `${c}-র মেসেজটা শুনুন।`,
+  "pa-IN": (c) => `${c} ਦਾ ਮੈਸੇਜ ਸੁਣੋ।`,
+  "od-IN": (c) => `${c}ଙ୍କ ମେସେଜ ଶୁଣନ୍ତୁ।`
+};
 const CLIP_MS = 25000;   // Saaras takes up to 30 s per request
 const MAX_CLIPS = 8;
 
@@ -151,6 +165,7 @@ function showQuestion(q) {
     speak(q.audio);
     // If there was no story this time, only say thank you.
     $("question").textContent = q.story || q.thanks ? bye : bye.slice(0, bye.search(/[.।]/) + 1);
+    checkNote();
     show(w.more, "", () => attempt(begin));
     return;
   }
@@ -163,10 +178,34 @@ function showQuestion(q) {
   }
   show(w.speak, "", record);
 }
+// The family's message comes first, while the first question is being made ready.
+// Must start inside her press, or phones refuse to play it.
+function playNote() {
+  const url = info.note;
+  if (!url) return Promise.resolve();
+  info.note = null;
+  $("question").textContent = MESSAGE[info.lang](info.child_name);
+  return new Promise((done) => {
+    const limit = setTimeout(done, 75000);
+    const end = () => { clearTimeout(limit); done(); };
+    voice.onended = () => { fetch(url + "/heard", { method: "POST" }).catch(() => {}); end(); };
+    voice.onerror = end;        // she still gets her question, and the message stays for next time
+    voice.src = url;
+    voice.play().catch(end);
+  }).then(() => { voice.onended = voice.onerror = null; });
+}
+// Picks up a message sent while this page was open.
+async function checkNote() {
+  try { const res = await fetch(base); if (res.ok) info.note = (await res.json()).note; } catch { /* try next time */ }
+}
 const begin = async () => {
+  const note = playNote();
   if (!acks.length) loadAcks();
   stayAwake();
-  const q = await post("/start");
+  const start = post("/start");
+  start.catch(() => {});      // reported below, once the message has finished
+  await note;
+  const q = await start;
   interview = q.interview_id;
   showPhoto(q.photo);     // stays up for the whole interview
   showQuestion(q);

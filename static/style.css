@@ -134,3 +134,6 @@ button.delete { display: block; margin-top: 24px; padding: 6px 0; color: var(--a
 .ideas { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 18px; }
 .ideas button { padding: 8px 12px; font-size: 15px; font-weight: 600; text-align: left; }
 @media print { .book .photo { max-height: 80mm; break-inside: avoid; } }
+
+#noteBox { margin-bottom: 40px; }
+#noteBox button { margin: 0 8px 8px 0; }

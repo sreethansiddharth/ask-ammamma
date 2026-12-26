@@ -29,6 +29,14 @@
     <button>Ask this next</button> <button type="button" class="plain" id="unask" hidden>Remove</button>
     <p id="askNote" class="soft" role="status"></p>
   </form>
+  <section id="noteBox" hidden>
+    <h2 id="noteTitle"></h2>
+    <p class="soft">They hear it before the next question. Tell them which story you liked.</p>
+    <button type="button" id="noteRecord">Record a message</button>
+    <button type="button" class="plain" id="notePlay" hidden>Play it</button>
+    <button type="button" class="plain" id="noteRemove" hidden>Remove</button>
+    <p id="noteStatus" class="soft" role="status"></p>
+  </section>
   <p id="early" class="soft" hidden>Sarvam is still learning this language. Please check each story against the original words.</p>
   <p id="book" hidden><a class="button" id="openBook">Make a story book</a>
     <a class="button" id="download">Download everything</a></p>
@@ -189,6 +197,54 @@ $("photo").onchange = async () => {
   $("photo").value = "";
 };
 
+// A message in the family's own voice.
+let recording = null, elderName = "", noteUrl = "";
+function showNote(note) {
+  noteUrl = note ? note.audio : "";
+  $("noteRecord").textContent = note ? "Record a new one" : "Record a message";
+  $("notePlay").hidden = $("noteRemove").hidden = !note;
+  $("noteStatus").textContent = !note ? "" : note.heard ? `${elderName} has heard your message.` : `Waiting for ${elderName} to open the link.`;
+}
+$("noteRecord").onclick = async () => {
+  if (recording) { recording.stop(); return; }
+  player.pause();
+  resetLast();
+  $("noteStatus").textContent = "";
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch { $("noteStatus").textContent = "Please allow the microphone, then try again."; return; }
+  // AAC first: older iPhones cannot play the other kind.
+  const type = ["audio/mp4;codecs=mp4a.40.2", "audio/webm;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t));
+  const parts = [];
+  recording = new MediaRecorder(stream, type ? { mimeType: type } : {});
+  const limit = setTimeout(() => recording && recording.stop(), 60000);
+  recording.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
+  recording.onstop = async () => {
+    clearTimeout(limit);
+    stream.getTracks().forEach((t) => t.stop());
+    const blob = new Blob(parts, { type: recording.mimeType });
+    $("noteRecord").disabled = true;
+    $("noteStatus").textContent = "Saving…";
+    const form = new FormData();
+    form.append("note", blob, "note");
+    const res = await fetch(api + "/note", { method: "POST", body: form }).catch(() => null);
+    recording = null;
+    $("noteRecord").disabled = false;
+    if (res && res.ok) await load();
+    else { $("noteRecord").textContent = "Record a message"; $("noteStatus").textContent = "That was not saved. Please try again."; }
+  };
+  recording.start();
+  $("noteRecord").textContent = "Stop and save";
+  $("notePlay").hidden = $("noteRemove").hidden = true;
+  $("noteStatus").textContent = "Recording. Up to one minute.";
+};
+$("notePlay").onclick = () => playAll([noteUrl], $("notePlay"), "Play it");
+$("noteRemove").onclick = async () => {
+  player.pause();
+  const res = await fetch(api + "/note", { method: "DELETE" }).catch(() => null);
+  if (res && res.ok) showNote(null); else $("noteStatus").textContent = "That was not removed. Please try again.";
+};
+
 let phone = "";
 const whatsApp = (text, to = "") => `https://wa.me/${to.replace("+", "")}?text=${encodeURIComponent(text)}`;
 
@@ -272,6 +328,10 @@ async function load() {
   $("link").textContent = location.origin + d.talk_url;
   $("open").href = d.talk_url;
   phone = d.phone;
+  elderName = d.elder_name;
+  $("noteBox").hidden = false;
+  $("noteTitle").textContent = `Send ${d.elder_name} your voice`;
+  if (!recording) showNote(d.note);
   $("askTitle").textContent = `What do you want to know about ${d.elder_name}?`;
   if (document.activeElement !== $("wish")) showWish(d.wish);
   $("wishPhoto").hidden = !d.wish_photo;

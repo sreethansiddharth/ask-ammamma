@@ -96,6 +96,7 @@ This translates a short story and back again, then checks that the facts survive
 ## What the family can do
 
 - Type a question to ask her next, such as "How did you meet Thatha?"
+- Record a message in their own voice, which she hears before the next question
 - Add an old photo, which she sees on her screen while she answers
 - Download every story, recording and photo in one zip file
 - Call her in one tap, or add a weekly call to the calendar

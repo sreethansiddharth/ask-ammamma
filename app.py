@@ -23,7 +23,8 @@ ROOT = Path(__file__).parent
 DATA = sarvam.DATA
 ANSWERS = DATA / "answers"
 PHOTOS = DATA / "photos"
-for _folder in (ANSWERS, PHOTOS):
+NOTES = DATA / "notes"
+for _folder in (ANSWERS, PHOTOS, NOTES):
     _folder.mkdir(parents=True, exist_ok=True)
 
 ANSWERS_PER_STORY = 3
@@ -78,6 +79,8 @@ with db() as _con:
         private INTEGER DEFAULT 0);  -- 1: they asked not to talk about this
     CREATE TABLE IF NOT EXISTS wishes (       -- one waiting question per family
         family_id INTEGER PRIMARY KEY REFERENCES families(id), text TEXT);
+    CREATE TABLE IF NOT EXISTS notes (        -- the family's own voice, played to her once
+        family_id INTEGER PRIMARY KEY REFERENCES families(id), file TEXT, heard INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS starts (       -- counts towards the daily limit, even after a delete
         day TEXT PRIMARY KEY, n INTEGER);
     CREATE TABLE IF NOT EXISTS translations (
@@ -275,6 +278,7 @@ def delete_family(token: str):
         for interview in many(con, "SELECT * FROM interviews WHERE family_id = ?", family["id"]):
             remove_interview(con, interview)
         remove_photos(con, "wishes", "family_id", family["id"])
+        remove_note(con, family)
         con.execute("DELETE FROM wishes WHERE family_id = ?", (family["id"],))
         con.execute("DELETE FROM families WHERE id = ?", (family["id"],))
     return {"ok": True}
@@ -317,6 +321,66 @@ def save_photo(token: str, photo: UploadFile = File(...)):
         con.execute("INSERT INTO wishes (family_id, text, photo) VALUES (?,?,?)"
                     " ON CONFLICT(family_id) DO UPDATE SET photo = excluded.photo",
                     (family["id"], PHOTO_QUESTION, name))
+    return {"ok": True}
+
+
+def remove_note(con, family: dict):
+    note = one(con, "SELECT file FROM notes WHERE family_id = ?", family["id"])
+    if note:
+        (NOTES / note["file"]).unlink(missing_ok=True)
+        con.execute("DELETE FROM notes WHERE family_id = ?", (family["id"],))
+
+
+@app.post("/api/family/{token}/note")
+def save_note(token: str, note: UploadFile = File(...)):
+    """A message in the family's own voice. She hears it before the next question."""
+    audio = note.file.read(MAX_CLIP_BYTES + 1)
+    if len(audio) > MAX_CLIP_BYTES:
+        raise HTTPException(413, "That message is too long")
+    ext = "webm" if audio.startswith(b"\x1a\x45\xdf\xa3") else "mp4" if audio[4:8] == b"ftyp" else ""
+    if not ext:
+        raise HTTPException(422, "That is not a recording")
+    name = f"{secrets.token_hex(12)}.{ext}"
+    with db() as con:
+        family = get_family(con, "family_token", token)
+        remove_note(con, family)
+        (NOTES / name).write_bytes(audio)
+        con.execute("INSERT INTO notes (family_id, file) VALUES (?,?)", (family["id"], name))
+    return {"ok": True}
+
+
+@app.delete("/api/family/{token}/note")
+def delete_note(token: str):
+    with db() as con:
+        remove_note(con, get_family(con, "family_token", token))
+    return {"ok": True}
+
+
+def note_file(column: str, token: str, name: str):
+    with db() as con:
+        family = get_family(con, column, token)
+        note = one(con, "SELECT file FROM notes WHERE family_id = ? AND file = ?", family["id"], name)
+    if not note:
+        raise HTTPException(404)
+    return FileResponse(NOTES / name, media_type=f"audio/{name.split('.')[-1]}")
+
+
+@app.get("/api/family/{token}/note/{name}")
+def family_note(token: str, name: str):
+    return note_file("family_token", token, name)
+
+
+@app.get("/api/talk/{token}/note/{name}")
+def talk_note(token: str, name: str):
+    return note_file("talk_token", token, name)
+
+
+@app.post("/api/talk/{token}/note/{name}/heard")
+def note_heard(token: str, name: str):
+    """Only this message: a newer one sent meanwhile is still waiting for her."""
+    with db() as con:
+        family = get_family(con, "talk_token", token)
+        con.execute("UPDATE notes SET heard = 1 WHERE family_id = ? AND file = ?", (family["id"], name))
     return {"ok": True}
 
 
@@ -424,6 +488,7 @@ def family_home(token: str):
     with db() as con:
         family = get_family(con, "family_token", token)
         wish = one(con, "SELECT text, photo FROM wishes WHERE family_id = ?", family["id"])
+        note = one(con, "SELECT file, heard FROM notes WHERE family_id = ?", family["id"])
         interviews = many(
             con, "SELECT * FROM interviews WHERE family_id = ? AND story IS NOT NULL AND story != 'null'"
                  " ORDER BY created DESC, rowid DESC", family["id"])
@@ -446,6 +511,7 @@ def family_home(token: str):
         "speaks": sarvam.language_name(family["speaks"]),
         "phone": family["phone"] or "", "wish": wish["text"] if wish else "",
         "wish_photo": f"/api/family/{token}/photo/{wish['photo']}" if wish and wish["photo"] else None,
+        "note": {"audio": f"/api/family/{token}/note/{note['file']}", "heard": bool(note["heard"])} if note else None,
         "sunday": next_sunday().strftime("%Y%m%d"),
         "early": family["speaks"] in sarvam.EARLY,
         "talk_url": f"/talk/{family['talk_token']}", "stories": stories, "demo": sarvam.DEMO,
@@ -524,7 +590,9 @@ def clip(token: str, name: str):
 def talk_info(token: str):
     with db() as con:
         family = get_family(con, "talk_token", token)
-    return {k: family[k] for k in ("elder_name", "child_name", "lang")} | {"demo": sarvam.DEMO}
+        note = one(con, "SELECT file FROM notes WHERE family_id = ? AND NOT heard", family["id"])
+    return {k: family[k] for k in ("elder_name", "child_name", "lang")} | {
+        "demo": sarvam.DEMO, "note": f"/api/talk/{token}/note/{note['file']}" if note else None}
 
 
 @app.get("/api/talk/{token}/acks")
