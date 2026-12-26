@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+<div id="trial" class="trial" hidden>Trial site: stories here can be erased at any time.</div>
 <main>
   <h1>There is a story your grandmother hasn't told you yet.</h1>
   <p class="soft">Send her one link. She answers three questions out loud, in her own language.
@@ -64,6 +65,7 @@ function suggest() {
 }
 fetch("/api/languages").then((r) => r.json()).then((d) => {
   listenOnly = d.listen_only;
+  document.getElementById("trial").hidden = !d.temporary;
   for (const [code, name] of Object.entries(d.full)) {
     speaks.add(new Option(name, code));
     lang.add(new Option(name, code));

@@ -25,6 +25,7 @@ ANSWERS_PER_STORY = 3
 MAX_CLIPS = 8                       # 8 clips x 25 s = a little over 3 minutes
 MAX_CLIP_BYTES = 5 * 1024 * 1024
 DAILY_INTERVIEWS = int(os.getenv("DAILY_INTERVIEWS", "40"))  # protects your credits
+TEMPORARY = os.getenv("TEMPORARY_STORAGE", "") == "1"     # this host erases files when it restarts
 
 TOPICS = [
     "the street or village where they grew up",
@@ -193,6 +194,7 @@ def languages():
         "full": {code: item["name"] for code, item in sarvam.LANGUAGES.items()},
         "listen_only": {code: {"name": name, "ask_in": ask_in, "early": code in sarvam.EARLY}
                         for code, (name, ask_in) in sarvam.LISTEN_ONLY.items()},
+        "temporary": TEMPORARY,
     }
 
 
@@ -334,7 +336,7 @@ def family_home(token: str):
                 "id": item["id"], "created": item["created"], "called": bool(item["called"]),
                 **json.loads(item["story"]),
                 "answers": [{
-                    "question_en": t["question_en"], "answer": t["answer"],
+                    "question_en": t["question_en"], "answer": t["answer"], "private": bool(t["private"]),
                     "clips": [f"/api/family/{token}/clip/{c}" for c in json.loads(t["clips"])],
                 } for t in turns],
             })
@@ -346,6 +348,7 @@ def family_home(token: str):
         "sunday": next_sunday().strftime("%Y%m%d"),
         "early": family["speaks"] in sarvam.EARLY,
         "talk_url": f"/talk/{family['talk_token']}", "stories": stories, "demo": sarvam.DEMO,
+        "temporary": TEMPORARY,
         "read_in": {code: {"name": sarvam.language_name(code), "native": native}
                     for code, native in sarvam.READ_IN.items()},
         "world": {code: {"name": name, "native": native}
@@ -540,6 +543,11 @@ def home():
 @app.get("/family/{token}")
 def family_page(token: str):
     return FileResponse(ROOT / "static" / "family.html")
+
+
+@app.get("/family/{token}/book")
+def book_page(token: str):
+    return FileResponse(ROOT / "static" / "book.html")
 
 
 @app.get("/talk/{token}")

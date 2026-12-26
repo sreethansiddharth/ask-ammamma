@@ -600,3 +600,26 @@ def test_every_spoken_line_exists_in_every_language():
 def test_english_letters_stuck_to_a_word_are_refused():
     assert not sarvam.in_script("ఆ చెట్టు ఎలా ఉండేదamma?", "te-IN")
     assert sarvam.in_script("మీరు school కి ఎలా వెళ్ళేవారు?", "te-IN")
+
+
+def test_book_page_opens_and_marks_what_to_leave_out(family, monkeypatch):
+    api, talk = family
+    iid = finish_interview(talk)
+    assert client.get(api.removeprefix("/api") + "/book").status_code == 200
+    with application.db() as con:
+        con.execute("UPDATE turns SET private = 1 WHERE id = (SELECT MIN(id) FROM turns WHERE interview_id = ?)", (iid,))
+    answers = client.get(api).json()["stories"][0]["answers"]
+    assert [a["private"] for a in answers] == [True, False, False]
+
+
+def test_a_host_that_erases_files_says_so(family, monkeypatch):
+    api, _ = family
+    assert client.get(api).json()["temporary"] is False
+    monkeypatch.setattr(application, "TEMPORARY", True)
+    assert client.get(api).json()["temporary"] is True
+    assert client.get("/api/languages").json()["temporary"] is True
+
+
+def test_the_host_file_never_holds_the_key():
+    text = (application.ROOT / "render.yaml").read_text(encoding="utf-8")
+    assert "sync: false" in text.split("SARVAM_API_KEY")[1].split("- key")[0]

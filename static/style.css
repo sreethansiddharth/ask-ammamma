@@ -98,3 +98,26 @@ body.talk { background: var(--marigold); min-height: 100dvh; display: flex; flex
 #ask { margin-bottom: 40px; }
 #remind { margin-bottom: 40px; }
 button.delete { display: block; margin-top: 24px; padding: 6px 0; color: var(--alert); background: none; font-weight: 600; }
+
+/* the story book: plain on screen, one story to a sheet on paper */
+.tools { max-width: 680px; margin: 0 auto; padding: 24px 20px 0; }
+.tools label { margin-top: 16px; }
+.book .cover { padding: 48px 0; border-bottom: 1.5px solid var(--line); }
+.book .page { padding: 40px 0; border-bottom: 1.5px solid var(--line); }
+.book .date { margin-bottom: 6px; }
+.book .text { font-size: 19px; line-height: 1.7; white-space: pre-line; }
+.book h3 { font-size: 19px; margin: 28px 0 10px; }
+.book .screen { margin-bottom: 18px; }
+.page.out > :not(.screen) { opacity: .3; }
+@media print {
+  @page { size: A5; margin: 16mm; }
+  .tools, .screen, .page.out { display: none !important; }
+  body { font-size: 11pt; }
+  .book main { max-width: none; padding: 0; }
+  .book .cover { min-height: 150mm; display: flex; flex-direction: column; justify-content: center; text-align: center; border: 0; }
+  .book .page { break-before: page; padding: 0; border: 0; }
+  .book .text { font-size: 12pt; }
+  .book h2, .book h3 { break-after: avoid; }
+  .book blockquote, .book .answer { break-inside: avoid; }
+}
+.trial { padding: 9px 20px; text-align: center; font-size: 15px; background: var(--mist); }

@@ -155,6 +155,32 @@ const begin = async () => {
 };
 const goNext = async () => showQuestion(await post(`/${interview}/next`));
 
+// Finishes by itself once she has spoken and then stayed quiet. In a noisy room it may
+// not notice the quiet, so the button always works too.
+const QUIET_MS = 5000;
+function whenQuiet(stream, done) {
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (!Context) return () => {};
+  const audio = new Context();
+  audio.resume().catch(() => {});
+  const meter = audio.createAnalyser();
+  meter.fftSize = 2048;
+  audio.createMediaStreamSource(stream).connect(meter);
+  const wave = new Float32Array(meter.fftSize);
+  let room = Infinity, spoken = 0, last = performance.now(), before = last;
+  const timer = setInterval(() => {
+    const now = performance.now(), gap = Math.min(now - before, 250);
+    before = now;
+    if (audio.state !== "running") { last = now; return; }
+    meter.getFloatTimeDomainData(wave);
+    const level = Math.sqrt(wave.reduce((sum, x) => sum + x * x, 0) / wave.length);
+    room = Math.min(level, room * 1.005);     // the quietest it has been lately
+    if (level > Math.max(.008, room * 3)) { spoken += gap; last = now; }
+    else if (spoken > 600 && now - last > QUIET_MS) done();
+  }, 100);
+  return () => { clearInterval(timer); audio.close().catch(() => {}); };
+}
+
 async function record() {
   voice.pause();
   $("replay").hidden = true;
@@ -164,8 +190,9 @@ async function record() {
   catch { show(w.speak, w.mic, record); return; }
 
   const clips = [];
-  let recorder, timer, stopped = false;
+  let recorder, timer, stopped = false, stopWatching = () => {};
   const finish = () => {
+    stopWatching();
     stream.getTracks().forEach((t) => t.stop());
     const form = new FormData();
     clips.forEach((c, i) => form.append("clips", c, `clip${i}`));
@@ -189,12 +216,16 @@ async function record() {
     timer = setTimeout(() => recorder.state === "recording" && recorder.stop(), CLIP_MS);
   };
   nextClip();
-  show(w.stop, w.listening, () => {
+  const stop = () => {
+    if (stopped) return;
     stopped = true;
+    stopWatching();
     acknowledge();
     show(w.thinking, "", null);
     if (recorder.state === "recording") recorder.stop();
-  }, true);
+  };
+  show(w.stop, w.listening, stop, true);
+  try { stopWatching = whenQuiet(stream, stop); } catch { /* the button still works */ }
 }
 
 $("replay").onclick = () => { voice.currentTime = 0; voice.play().catch(() => {}); };

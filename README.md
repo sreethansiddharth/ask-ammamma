@@ -34,6 +34,12 @@ With no key it runs in demo mode with sample replies. Put your key in `.env` and
 
 On Mac or Linux, use `source .venv/bin/activate` and `cp .env.example .env`.
 
+## Put it online
+
+`render.yaml` sets the app up on [Render](https://render.com). Choose **New > Blueprint**, pick this repo, and enter your Sarvam key when Render asks.
+
+The free plan sleeps after 15 minutes without visitors, and **erases every story and recording** when it does. The pages say so. Use it to show the app, and use a plan with a disk (set `DATA_DIR` to its folder and remove `TEMPORARY_STORAGE`) for real families.
+
 ## Tests
 
 ```
@@ -91,8 +97,11 @@ This translates a short story and back again, then checks that the facts survive
 
 - Type a question to ask her next, such as "How did you meet Thatha?"
 - Call her in one tap, or add a weekly call to the calendar
+- Make a story book to print or save as a PDF, in any of those languages, leaving out any story
 - Read a story in 54 languages, hear it in 11, and share it on WhatsApp
 - Delete a story, or everything, including her recordings
+
+She presses once to speak. The app stops listening after about five seconds of quiet, or when she presses again.
 
 She is told that her voice is recorded before she starts. The app refuses questions about banks, PINs or passwords.
 

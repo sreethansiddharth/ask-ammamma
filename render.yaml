@@ -1,0 +1,21 @@
+# Puts the app online at Render (https://render.com). The free plan has no permanent
+# storage: stories and recordings are erased whenever the app sleeps or restarts.
+services:
+  - type: web
+    name: ask-ammamma
+    runtime: python
+    plan: free
+    region: singapore
+    autoDeployTrigger: "off"    # every deploy erases the stories, so deploy by hand
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips '*'
+    healthCheckPath: /api/languages
+    envVars:
+      - key: SARVAM_API_KEY
+        sync: false             # Render asks for this. Never write the key here.
+      - key: DAILY_INTERVIEWS
+        value: "10"
+      - key: TEMPORARY_STORAGE
+        value: "1"
+      - key: PYTHON_VERSION
+        value: 3.13.5

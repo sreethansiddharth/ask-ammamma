@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Story book</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="book">
+<header class="tools" id="tools" hidden>
+  <a class="soft" id="back">Back to the stories</a>
+  <label>Language of the book <select id="pick"></select></label>
+  <button id="print">Print or save as PDF</button>
+  <p class="soft">To save it, choose "Save as PDF" as the printer.</p>
+  <p id="note" class="error" role="status"></p>
+</header>
+<main>
+  <section class="cover">
+    <h1 id="heading">Loading…</h1>
+    <p id="by"></p>
+  </section>
+  <div id="pages"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const api = "/api/family/" + location.pathname.split("/").at(-2);
+
+// Builds elements with textContent, so nothing said or typed can run as code.
+function el(tag, props = {}, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+}
+
+let pages = [], shown = "en-IN";
+
+function page(s) {
+  const title = el("h2", { dir: "auto", textContent: s.title });
+  const story = el("p", { dir: "auto", className: "text", textContent: s.story });
+  const leave = el("button", { type: "button", className: "plain screen", textContent: "Leave this story out" });
+  const node = el("article", { className: "page" }, leave,
+    el("p", { className: "soft date", textContent: when(s.created) }), title, story);
+  if (s.quote) node.append(el("blockquote", { dir: "auto", textContent: s.quote }));
+  // What they asked not to talk about stays out of anything printed.
+  const words = s.answers.filter((a) => !a.private);
+  if (words.length) node.append(el("h3", { textContent: "In their own words" }),
+    ...words.map((a) => el("div", { className: "answer" },
+      el("div", { className: "soft", textContent: a.question_en }), el("div", { dir: "auto", textContent: a.answer }))));
+  leave.onclick = () => {
+    const out = node.classList.toggle("out");
+    leave.textContent = out ? "Put this story back" : "Leave this story out";
+  };
+  return { id: s.id, node, title, story };
+}
+const when = (created) => new Date(created.replace(" ", "T") + "Z")
+  .toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
+
+$("pick").onchange = async () => {
+  const lang = $("pick").value;
+  $("note").textContent = "";
+  $("pick").disabled = $("print").disabled = true;
+  $("pages").style.opacity = .4;
+  try {
+    const texts = [];
+    for (const p of pages) {
+      const res = await fetch(`${api}/stories/${p.id}/read/${lang}`, { method: "POST" });
+      if (!res.ok) throw new Error(res.status);
+      texts.push(await res.json());
+    }
+    // Swap every page together, so a book is never half in one language.
+    pages.forEach((p, i) => {
+      p.title.textContent = texts[i].title;
+      p.story.textContent = texts[i].story;
+      p.title.lang = p.story.lang = lang;
+    });
+    shown = lang;
+  } catch {
+    $("pick").value = shown;
+    $("note").textContent = "The book could not be translated. Please try again.";
+  }
+  $("pages").style.opacity = 1;
+  $("pick").disabled = $("print").disabled = false;
+};
+$("print").onclick = () => print();
+
+(async () => {
+  const res = await fetch(api).catch(() => null);
+  if (!res || !res.ok) { $("heading").textContent = "This book could not be opened."; return; }
+  const d = await res.json();
+  $("back").href = location.pathname.replace(/\/book$/, "");
+  document.title = $("heading").textContent = d.elder_name + "'s stories";
+  $("tools").hidden = false;
+  if (!d.stories.length) {
+    $("by").textContent = "There are no stories to print yet.";
+    $("pick").parentElement.hidden = $("print").hidden = true;
+    return;
+  }
+  $("by").textContent = "Collected by " + d.child_name;
+  for (const [label, languages] of [["Indian languages", d.read_in], ["World languages", d.world]]) {
+    const group = el("optgroup", { label });
+    for (const [code, l] of Object.entries(languages))
+      group.append(new Option(l.native === l.name ? l.name : `${l.name} (${l.native})`, code));
+    $("pick").append(group);
+  }
+  $("pick").value = shown;
+  pages = d.stories.reverse().map(page);      // oldest first, like a book
+  $("pages").replaceChildren(...pages.map((p) => p.node));
+})();
+</script>
+</body>
+</html>
