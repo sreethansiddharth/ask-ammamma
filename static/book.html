@@ -15,12 +15,13 @@
   <p id="note" class="error" role="status"></p>
 </header>
 <main>
-  <section class="cover">
+  <section class="cover" id="cover">
     <h1 id="heading">Loading…</h1>
     <p id="by"></p>
   </section>
   <div id="pages"></div>
 </main>
+<script src="/static/muggu.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const api = "/api/family/" + location.pathname.split("/").at(-2);
@@ -31,6 +32,10 @@ function el(tag, props = {}, ...kids) {
   node.append(...kids);
   return node;
 }
+
+const pattern = muggu();
+$("cover").prepend(pattern);
+pattern.all(1);
 
 let pages = [], shown = "en-IN";
 

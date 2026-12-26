@@ -9,24 +9,27 @@
 <body>
 <div id="demo" class="demo" hidden>Demo mode: replies are samples. Add your Sarvam key to use real ones.</div>
 <div id="trial" class="trial" hidden>Trial site: stories here can be erased at any time. Download them to keep them.</div>
-<main>
-  <h1 id="heading">Loading…</h1>
-  <p class="soft">Bookmark this page. Anyone with its link can hear the recordings.</p>
+<header class="floor" id="floor">
+  <div class="wrap">
+    <h1 id="heading">Loading…</h1>
+    <p class="soft">Bookmark this page. Anyone with its link can hear the recordings.</p>
+  </div>
+</header>
+<main id="main">
   <section class="share" id="share" hidden>
     <strong id="shareTitle"></strong>
     <code id="link"></code>
-    <button id="copy">Copy link</button>
     <a class="button whatsapp" id="sendLink" target="_blank" rel="noopener">Send on WhatsApp</a>
-    <a class="button" id="open" target="_blank">Open it here</a>
+    <button class="plain" id="copy">Copy link</button>
+    <a class="button plain" id="open" target="_blank">Open it here</a>
   </section>
   <form id="ask" hidden>
     <label><span id="askTitle"></span>
       <input id="wish" maxlength="200" placeholder="How did you meet Thatha?" autocomplete="off"></label>
     <div class="ideas" id="ideas" aria-label="Question ideas"></div>
     <img id="wishPhoto" class="photo" alt="The photo they will see" hidden>
-    <label>Ask about an old photo (optional)
-      <input type="file" id="photo" accept="image/*"></label>
     <button>Ask this next</button> <button type="button" class="plain" id="unask" hidden>Remove</button>
+    <label class="file">Add an old photo<input type="file" id="photo" accept="image/*"></label>
     <p id="askNote" class="soft" role="status"></p>
   </form>
   <section id="noteBox" hidden>
@@ -39,16 +42,17 @@
   </section>
   <p id="early" class="soft" hidden>Sarvam is still learning this language. Please check each story against the original words.</p>
   <p id="book" hidden><a class="button" id="openBook">Make a story book</a>
-    <a class="button" id="download">Download everything</a></p>
+    <a class="button plain" id="download">Download everything</a></p>
   <section id="stories"></section>
   <section id="remind" class="row" hidden>
     <h2>Call every Sunday</h2>
     <p class="soft">Adds a weekly reminder at 6 pm, with a link to this page. You can change the day and time.</p>
-    <a class="button" id="google" target="_blank" rel="noopener">Google Calendar</a>
-    <a class="button" id="ics">Apple or Outlook</a>
+    <a class="button plain" id="google" target="_blank" rel="noopener">Google Calendar</a>
+    <a class="button plain" id="ics">Apple or Outlook</a>
   </section>
   <p id="erase" hidden></p>
 </main>
+<script src="/static/muggu.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const api = "/api/family/" + location.pathname.split("/").pop();
@@ -59,6 +63,10 @@ function el(tag, props = {}, ...kids) {
   node.append(...kids);
   return node;
 }
+
+const pattern = muggu();
+$("floor").prepend(pattern);
+requestAnimationFrame(() => requestAnimationFrame(() => pattern.all(1)));
 
 let player = new Audio();
 let resetLast = () => {};
@@ -288,16 +296,16 @@ function storyCard(s, elder, groups) {
 
   const title = el("h2", { dir: "auto", textContent: s.title });
   const story = el("p", { dir: "auto", textContent: s.story });
-  const card = el("article", { className: "story" }, nudge, title);
+  const card = el("article", { className: "story" }, nudge, el("div", { className: "title" }, storyMuggu(s.id), title));
   if (s.quote) {
     const quote = el("blockquote", { dir: "auto" }, s.quote);
     if (s.quote_en && s.quote_en !== s.quote) quote.append(el("small", { dir: "ltr", textContent: s.quote_en }));
     card.append(quote);
   }
   if (s.photo) card.append(el("img", { className: "photo", src: s.photo, alt: "The photo they talked about" }));
-  card.append(story, reader(s, title, story, groups));
+  const body = [story, reader(s, title, story, groups)];
 
-  const play = el("button", { className: "plain", textContent: "Play their voice" });
+  const play = el("button", { className: "voice", textContent: "Play their voice" });
   play.onclick = () => playAll(s.answers.flatMap((a) => a.clips), play);
   const full = el("details", {}, el("summary", { textContent: "Every question and answer" }));
   for (const a of s.answers) full.append(el("div", { className: "answer" },
@@ -306,7 +314,7 @@ function storyCard(s, elder, groups) {
   const share = el("a", { className: "button whatsapp", target: "_blank", rel: "noopener", href: "https://wa.me/",
     textContent: "Share on WhatsApp" });
   share.onclick = () => { share.href = whatsApp(`*${title.textContent}*\n\n${story.textContent}\n\n(${elder})`); };
-  card.append(el("div", { className: "row" }, play, share), full);
+  card.append(play, ...body, el("div", { className: "row" }, share), full);
   card.append(deleteButton("Delete this story", `${api}/stories/${s.id}`, load));
   return card;
 }
@@ -347,6 +355,8 @@ async function load() {
   $("stories").replaceChildren(...(d.stories.length
     ? d.stories.map((s) => storyCard(s, d.elder_name, { "Indian languages": d.read_in, "World languages": d.world }))
     : [el("p", { className: "soft", textContent: "No stories yet. The first one appears here after three answers." })]));
+  // Once there are stories, they come first.
+  if (d.stories.length && $("main").firstElementChild !== $("early")) $("main").prepend($("early"), $("stories"), $("book"));
 }
 $("copy").onclick = async () => {
   try { await navigator.clipboard.writeText($("link").textContent); $("copy").textContent = "Copied"; }

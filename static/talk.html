@@ -5,19 +5,18 @@
 <meta name="referrer" content="no-referrer">
 <title>Ask Ammamma</title>
 <link rel="stylesheet" href="/static/style.css">
+<meta name="theme-color" content="#8a2a21">
 </head>
 <body class="talk">
 <div id="demo" class="demo" hidden>Demo mode: replies are samples.</div>
 <main>
-  <div class="dots" id="dots" aria-hidden="true"></div>
   <img id="photo" class="photo" alt="" hidden>
   <p id="question" aria-live="polite"></p>
-  <div>
-    <p id="status" role="status"></p>
-    <button id="talk" disabled></button><br>
-    <button id="replay" hidden></button>
-  </div>
+  <p id="status" role="status"></p>
+  <div class="yard" id="yard"><button id="talk" disabled></button></div>
+  <button id="replay" hidden></button>
 </main>
+<script src="/static/muggu.js"></script>
 <script>
 // Have a native speaker check these before the demo.
 const WORDS = {
@@ -121,7 +120,25 @@ async function speak(url) {
   voice.play().catch(() => {});
 }
 
+// The muggu around the button: one ring for each answer, drawn as she talks.
+const floor = muggu();
+$("yard").prepend(floor);
+let ring = 0, drawn = 0;
+function showRings(done) {
+  ring = done;
+  drawn = 0;
+  for (let i = 0; i < 3; i++) floor.ring(i, i < done ? 1 : 0);
+  floor.classList.toggle("done", done >= 3);
+}
+// Her voice moves the pattern and draws the next ring: most of it in 15 seconds of talking.
+function hear(level, spoken) {
+  $("yard").style.setProperty("--voice", Math.min(1, level * 9).toFixed(2));
+  const part = .92 * (1 - Math.exp(-spoken / 7000));
+  if (part > drawn) floor.ring(ring, drawn = part, true);
+}
+
 function show(label, status, action, listening = false) {
+  $("talk").dataset.icon = !action ? "none" : label === w.speak || label === w.retry ? "mic" : "play";
   $("talk").textContent = label;
   $("talk").className = listening ? "listening" : "";
   $("talk").disabled = !action;
@@ -160,7 +177,7 @@ function showQuestion(q) {
     showPhoto(null);
     interview = null;
     if (awake) awake.release().catch(() => {});
-    $("dots").replaceChildren();
+    showRings(q.story || !q.thanks ? 3 : 0);
     const bye = q.thanks || w.bye(info.child_name);
     speak(q.audio);
     // If there was no story this time, only say thank you.
@@ -169,8 +186,7 @@ function showQuestion(q) {
     show(w.more, "", () => attempt(begin));
     return;
   }
-  $("dots").replaceChildren(...Array.from({ length: q.total }, (_, i) =>
-    Object.assign(document.createElement("i"), { className: i < q.number ? "on" : "" })));
+  showRings(q.number - 1);
   $("question").textContent = q.question;
   if (q.audio) {
     speak(q.audio);
@@ -215,7 +231,7 @@ const goNext = async () => showQuestion(await post(`/${interview}/next`));
 // Finishes by itself once she has spoken and then stayed quiet. In a noisy room it may
 // not notice the quiet, so the button always works too.
 const QUIET_MS = 5000;
-function whenQuiet(stream, done) {
+function whenQuiet(stream, done, hear) {
   const Context = window.AudioContext || window.webkitAudioContext;
   if (!Context) return () => {};
   const audio = new Context();
@@ -231,6 +247,7 @@ function whenQuiet(stream, done) {
     if (audio.state !== "running") { last = now; return; }
     meter.getFloatTimeDomainData(wave);
     const level = Math.sqrt(wave.reduce((sum, x) => sum + x * x, 0) / wave.length);
+    hear(level, spoken);
     room = Math.min(level, room * 1.005);     // the quietest it has been lately
     if (level > Math.max(.008, room * 3)) { spoken += gap; last = now; }
     else if (spoken > 600 && now - last > QUIET_MS) done();
@@ -256,7 +273,7 @@ async function record() {
     if (!clips.length) { show(w.speak, w.unheard, record); return; }
     const send = async () => {
       const { heard, audio } = await post(`/${interview}/answer`, form);
-      if (!heard) { speak(audio); show(w.speak, w.unheard, record); return; }
+      if (!heard) { showRings(ring); speak(audio); show(w.speak, w.unheard, record); return; }
       await attempt(goNext);
     };
     attempt(send);
@@ -276,13 +293,14 @@ async function record() {
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    $("yard").style.setProperty("--voice", 0);
     stopWatching();
     acknowledge();
     show(w.thinking, "", null);
     if (recorder.state === "recording") recorder.stop();
   };
   show(w.stop, w.listening, stop, true);
-  try { stopWatching = whenQuiet(stream, stop); } catch { /* the button still works */ }
+  try { stopWatching = whenQuiet(stream, stop, hear); } catch { /* the button still works */ }
 }
 
 $("replay").onclick = () => { voice.currentTime = 0; voice.play().catch(() => {}); };

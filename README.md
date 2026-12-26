@@ -40,6 +40,10 @@ On Mac or Linux, use `source .venv/bin/activate` and `cp .env.example .env`.
 
 The free plan sleeps after 15 minutes without visitors, and **erases every story and recording** when it does. The pages say so. Use it to show the app, and use a plan with a disk (set `DATA_DIR` to its folder and remove `TEMPORARY_STORAGE`) for real families.
 
+## The design
+
+The pattern around the button is a muggu (kolam), drawn at the doorstep each morning. One line is woven around the dots for each answer, drawn as she talks. It turns gold when her story is complete, and every story gets its own small one. Headings use Baloo by Ek Type (`static/fonts/OFL.txt`), which covers all ten scripts.
+
 ## Tests
 
 ```
