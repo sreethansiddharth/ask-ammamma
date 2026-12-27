@@ -204,3 +204,26 @@ body.talk { background: var(--floor); color: var(--rice); min-height: 100dvh; di
   .book blockquote, .book .answer { break-inside: avoid; }
   .book .photo { max-height: 80mm; break-inside: avoid; }
 }
+
+/* the photo that speaks: their real recording, full screen */
+.speaking { position: relative; display: block; width: fit-content; max-width: 100%; padding: 0; margin: 0 0 16px; background: none !important; border: 0; border-radius: 6px; }
+.speaking .photo { margin: 0; }
+.speaking::after {
+  content: ""; position: absolute; left: 24px; bottom: 24px; width: 64px; height: 64px; border-radius: 50%;
+  background: var(--play) 55% center / 30px no-repeat, var(--marigold);
+}
+.small { padding: 4px 14px; font-size: 15px; margin-top: 6px; }
+#listen {
+  width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 20px; border: 0;
+  background: var(--floor); color: var(--rice); text-align: center;
+}
+#listen[open] { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+#listen .plain { align-self: flex-end; color: var(--rice); border-color: rgba(255, 255, 255, .5); }
+#listen .plain:hover { background: var(--floor-deep); border-color: var(--rice); }
+#listenPicture { flex: 1 1 0; min-height: 120px; width: 100%; display: grid; place-items: center; }
+#listenPicture img { max-width: 100%; max-height: 46dvh; border: 10px solid var(--rice); border-radius: 4px; rotate: -1.2deg; }
+#listenPicture .muggu { width: min(340px, 80vw, 44dvh); height: min(340px, 80vw, 44dvh); }
+#asked { margin: 0; color: #ffe4df; max-width: 34em; }
+#spoken { margin: 0; max-width: 24em; max-height: 32dvh; overflow-y: auto; font: 700 clamp(23px, 5.4vw, 36px)/1.42 var(--display); }
+#listenAgain { background: var(--marigold); border-color: var(--marigold); color: var(--ink); }
+#listen :focus-visible { outline-color: var(--rice); }

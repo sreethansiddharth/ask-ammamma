@@ -52,6 +52,13 @@
   </section>
   <p id="erase" hidden></p>
 </main>
+<dialog id="listen" aria-labelledby="asked">
+  <button type="button" class="plain" id="listenClose">Close</button>
+  <div id="listenPicture"></div>
+  <p id="asked"></p>
+  <p id="spoken" dir="auto" aria-live="polite"></p>
+  <button type="button" id="listenAgain" hidden>Hear it again</button>
+</dialog>
 <script src="/static/muggu.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -276,6 +283,49 @@ function callButton(elder) {
   return el("div", { className: "call" }, open, box);
 }
 
+// Their own voice, full screen: the old photo they talked about, or a muggu that draws itself as
+// they speak, with their words below. It only ever plays the real recording.
+function listen(s, elder) {
+  const parts = s.answers.filter((a) => !a.private && a.clips.length);
+  const drawing = s.photo ? null : muggu();
+  $("listenPicture").replaceChildren(s.photo ? el("img", { src: s.photo, alt: `The photo ${elder} talked about` }) : drawing);
+  resetLast();
+  resetLast = () => {};
+  player.pause();
+  player = new Audio();
+  const mine = player;
+  let part = -1, clips = [];
+  const next = () => {
+    if (mine !== player) return;
+    if (!clips.length) {
+      if (drawing && part >= 0) {
+        drawing.querySelectorAll("path")[part].style.transitionDuration = ".6s";
+        drawing.ring(part, 1);
+      }
+      part++;
+      if (part >= parts.length) { drawing?.all(1); drawing?.classList.add("done"); $("listenAgain").hidden = false; return; }
+      clips = [...parts[part].clips];
+      $("asked").textContent = parts[part].question_en;
+      $("spoken").textContent = parts[part].answer;
+      $("spoken").scrollTop = 0;
+      if (drawing) {       // slowly, for about as long as these words take to say
+        const path = drawing.querySelectorAll("path")[part];
+        path.style.transitionDuration = Math.max(3, parts[part].answer.split(/\s+/).length * .5) + "s";
+        requestAnimationFrame(() => requestAnimationFrame(() => drawing.ring(part, .94)));
+      }
+    }
+    mine.src = clips.shift();
+    mine.play().catch(() => { if (mine === player) $("asked").textContent = "This recording could not be played here."; });
+  };
+  mine.onended = next;
+  $("listenAgain").hidden = true;
+  $("listenAgain").onclick = () => listen(s, elder);
+  if (!$("listen").open) $("listen").showModal();
+  next();
+}
+$("listenClose").onclick = () => $("listen").close();
+$("listen").onclose = () => player.pause();
+
 function storyCard(s, elder, groups) {
   const nudge = el("div", { className: "nudge" + (s.called ? " called" : "") },
     el("strong", { textContent: s.nudge }),
@@ -302,14 +352,24 @@ function storyCard(s, elder, groups) {
     if (s.quote_en && s.quote_en !== s.quote) quote.append(el("small", { dir: "ltr", textContent: s.quote_en }));
     card.append(quote);
   }
-  if (s.photo) card.append(el("img", { className: "photo", src: s.photo, alt: "The photo they talked about" }));
+  const hasVoice = s.answers.some((a) => !a.private && a.clips.length);
+  if (s.photo) {
+    const picture = el("img", { className: "photo", src: s.photo, alt: "The photo they talked about" });
+    const tap = el("button", { className: "speaking", ariaLabel: `Hear ${elder} talk about this photo` }, picture);
+    tap.onclick = () => listen(s, elder);
+    card.append(hasVoice ? tap : picture);
+  }
   const body = [story, reader(s, title, story, groups)];
 
-  const play = el("button", { className: "voice", textContent: "Play their voice" });
-  play.onclick = () => playAll(s.answers.flatMap((a) => a.clips), play);
+  const play = el("button", { className: "voice", textContent: s.photo ? "Hear them talk about this photo" : "Play their voice", hidden: !hasVoice });
+  play.onclick = () => listen(s, elder);
   const full = el("details", {}, el("summary", { textContent: "Every question and answer" }));
-  for (const a of s.answers) full.append(el("div", { className: "answer" },
-    el("div", { className: "soft", textContent: a.question_en }), el("div", { dir: "auto", textContent: a.answer })));
+  for (const a of s.answers) {
+    const one = el("button", { className: "plain small", textContent: "Play", hidden: !a.clips.length });
+    one.onclick = () => playAll(a.clips, one, "Play");
+    full.append(el("div", { className: "answer" },
+      el("div", { className: "soft", textContent: a.question_en }), el("div", { dir: "auto", textContent: a.answer }), one));
+  }
   // Shares the words on screen, in the language being read. Never the private page link.
   const share = el("a", { className: "button whatsapp", target: "_blank", rel: "noopener", href: "https://wa.me/",
     textContent: "Share on WhatsApp" });

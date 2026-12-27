@@ -731,3 +731,36 @@ def test_the_message_line_exists_in_every_language():
     page = (application.ROOT / "static" / "talk.html").read_text(encoding="utf-8")
     block = page.split("const MESSAGE = {")[1].split("};")[0]
     assert all(f'"{code}"' in block for code in sarvam.LANGUAGES)
+
+
+def test_a_stalled_call_is_asked_again_and_a_quick_one_is_not():
+    import threading
+    release, calls = threading.Event(), []
+
+    def stalls_once():
+        calls.append(1)
+        if len(calls) == 1:
+            release.wait(5)
+            return "late"
+        return "quick"
+
+    assert sarvam._in_time(stalls_once, .05, "test") == "quick"
+    release.set()
+    calls.clear()
+    assert sarvam._in_time(lambda: calls.append(1) or "fine", 1, "test") == "fine" and len(calls) == 1
+
+
+def test_a_failed_second_call_does_not_lose_the_first():
+    import time
+    calls = []
+
+    def slow_then_broken():
+        calls.append(1)
+        if len(calls) == 1:
+            time.sleep(.3)
+            return "late but good"
+        raise ValueError("broken")
+
+    assert sarvam._in_time(slow_then_broken, .05, "test") == "late but good"
+    with pytest.raises(KeyError):
+        sarvam._in_time(lambda: {}["missing"], 1, "test")

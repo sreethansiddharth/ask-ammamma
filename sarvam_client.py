@@ -12,12 +12,13 @@ can work on the screens without spending credits.
 import base64
 import hashlib
 import json
+import logging
 import os
 import random
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 import unicodedata
 from pathlib import Path
 
@@ -138,6 +139,22 @@ def default_question_language(speaks: str) -> str:
 
 _names_lock = threading.Lock()
 _client = None if DEMO else SarvamAI(api_subscription_key=API_KEY, timeout=60)
+log = logging.getLogger("ask-ammamma")
+_calls = ThreadPoolExecutor(max_workers=32)    # only for _in_time, so waiting jobs can never block it
+
+
+def _in_time(call, patience: float, name: str):
+    """Now and then one request stalls while the same request sent again answers at once.
+    She is waiting, so after `patience` seconds send a second one and use whichever is first."""
+    jobs = [_calls.submit(call)]
+    if not wait(jobs, timeout=patience).done:
+        log.warning("Sarvam %s is slow (over %.0f s): asking a second time", name, patience)
+        jobs.append(_calls.submit(call))
+    for job in as_completed(jobs):
+        error = job.exception()
+        if error is None:
+            return job.result()
+    raise error
 
 
 # ---------- speech ----------
@@ -148,12 +165,12 @@ def transcribe(audio: bytes, filename: str, content_type: str, lang: str) -> str
         return "I planted a mango tree behind our house the year your father was born."
     # Browsers send "audio/webm;codecs=opus"; the API only needs the base type.
     mime = (content_type or "audio/webm").split(";")[0]
-    result = _client.speech_to_text.transcribe(
+    result = _in_time(lambda: _client.speech_to_text.transcribe(
         file=(filename, audio, mime),
         model=STT_MODEL,
         mode="transcribe",
         language_code=lang,
-    )
+    ), 6, "speech to text")
     return (result.transcript or "").strip()
 
 
@@ -173,14 +190,14 @@ def speak(text: str, lang: str) -> str | None:
     speaker = LANGUAGES[lang]["speaker"]
     path = tts_path(text, lang)
     if not path.exists():
-        result = _client.text_to_speech.convert(
+        result = _in_time(lambda: _client.text_to_speech.convert(
             text=text[:2500],
             language_code=lang,
             model=tts_model(lang),
             speaker=speaker,
             pace=0.9,  # a little slower for older listeners
             output_audio_codec="mp3",
-        )
+        ), 4 + len(text) / 100, "text to speech")
         TTS_DIR.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"".join(base64.b64decode(a) for a in result.audios))
     return path.name
@@ -257,15 +274,15 @@ HINTS = {
 }
 
 
-def _chat(**request):
+def _chat(patience: float = 25, **request):
     """Several people at once can hit Sarvam's rate limit, so wait a moment and try again."""
-    for wait in (2, 4, 8, None):
+    for pause in (2, 4, 8, None):
         try:
-            return _client.chat.completions_v2(**request)
+            return _in_time(lambda: _client.chat.completions_v2(**request), patience, "chat")
         except ApiError as exc:
-            if exc.status_code != 429 or wait is None:
+            if exc.status_code != 429 or pause is None:
                 raise
-            time.sleep(wait)
+            time.sleep(pause)
 
 
 def _translate_chat(model: str, text: str, target: str, source: str, narrator: str = "") -> str:
@@ -407,13 +424,14 @@ def in_script(text: str, lang: str) -> bool:
 
 def _chat_json(system: str, user: str, required: list[str], effort: str,
                written_in: dict[str, str], source: str = "en-IN", temperature: float = 0.5,
-               to_elder: tuple[str, ...] = ()) -> dict:
+               to_elder: tuple[str, ...] = (), patience: float = 4) -> dict:
     """Ask for JSON and check it: every required field is there, and the fields in
     `written_in` are in the right language. Try again if not."""
     error = None
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     for attempt in range(3):
         response = _chat(
+            patience=patience,
             model=CHAT_MODEL,
             messages=messages,
             temperature=temperature,
@@ -949,7 +967,7 @@ def write_story(family: dict, turns: list[dict]) -> dict | None:
     for _ in range(3):
         try:
             draft = _chat_json(STORY_EDITOR.format(**_people(family)), said_en, ["story"], "none",
-                               {"title": "en-IN", "story": "en-IN"}, temperature=0.2)
+                               {"title": "en-IN", "story": "en-IN"}, temperature=0.2, patience=12)
         except ValueError:
             continue
         story = draft["story"]
@@ -968,7 +986,7 @@ def write_story(family: dict, turns: list[dict]) -> dict | None:
         ["nudge", "call_opener_en", "call_opener"], "high",
         {"nudge": "en-IN", "call_opener_en": "en-IN"}
         | ({} if family["lang"] == "en-IN" else {"call_opener": family["lang"]}),
-        family["speaks"], to_elder=(family["lang"],), temperature=0.2,
+        family["speaks"], to_elder=(family["lang"],), temperature=0.2, patience=25,
     )
     card |= {k: call[k] for k in ("nudge", "call_opener_en", "call_opener")}
     if family["lang"] == "en-IN":

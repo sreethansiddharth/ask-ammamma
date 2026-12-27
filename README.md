@@ -105,6 +105,7 @@ This translates a short story and back again, then checks that the facts survive
 
 - Type a question to ask her next, such as "How did you meet Thatha?"
 - Record a message in their own voice, which she hears before the next question
+- Tap that photo later to hear her real recording about it, with her words on screen
 - Add an old photo, which she sees on her screen while she answers
 - Download every story, recording and photo in one zip file
 - Call her in one tap, or add a weekly call to the calendar
